@@ -1,0 +1,329 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    font-family: var(--font-sans);
+  }
+}
+
+/* Tactile animations using compositor-only properties */
+@keyframes dice-tumble {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  20% {
+    transform: rotate(-16deg) scale(1.08) translateY(-4px);
+  }
+  45% {
+    transform: rotate(14deg) scale(0.96) translateY(2px);
+  }
+  70% {
+    transform: rotate(-9deg) scale(1.04) translateY(-2px);
+  }
+  100% {
+    transform: rotate(0deg) scale(1) translateY(0);
+  }
+}
+
+@keyframes dice-pop {
+  0% {
+    transform: scale(0.88);
+  }
+  55% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes board-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-4px, 2px, 0);
+  }
+  40% {
+    transform: translate3d(4px, -2px, 0);
+  }
+  60% {
+    transform: translate3d(-3px, -1px, 0);
+  }
+  80% {
+    transform: translate3d(3px, 1px, 0);
+  }
+}
+
+@keyframes float-badge {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 8px, 0) scale(0.92);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(-50%, -6px, 0) scale(1.02);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(-50%, -12px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -22px, 0) scale(0.96);
+  }
+}
+
+@keyframes modal-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes token-ring {
+  0%,
+  100% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.25;
+    transform: scale(1.38);
+  }
+}
+
+.animate-dice-tumble {
+  animation: dice-tumble 0.48s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-dice-pop {
+  animation: dice-pop 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-board-shake {
+  animation: board-shake 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.animate-float-badge {
+  animation: float-badge 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-modal-in {
+  animation: modal-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-token-ring {
+  animation: token-ring 1.6s ease-in-out infinite;
+}
+
+@keyframes char-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.035);
+  }
+}
+
+@keyframes char-foot-l {
+  0%,
+  100% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  50% {
+    transform: translate3d(7px, 0, 0);
+  }
+}
+
+@keyframes char-foot-r {
+  0%,
+  100% {
+    transform: translate3d(7px, 0, 0);
+  }
+  50% {
+    transform: translate3d(-4px, 0, 0);
+  }
+}
+
+@keyframes char-arm-l {
+  0%,
+  100% {
+    transform: translate3d(5px, 0, 0) rotate(-10deg);
+  }
+  50% {
+    transform: translate3d(-6px, 0, 0) rotate(12deg);
+  }
+}
+
+@keyframes char-arm-r {
+  0%,
+  100% {
+    transform: translate3d(-6px, 0, 0) rotate(12deg);
+  }
+  50% {
+    transform: translate3d(5px, 0, 0) rotate(-10deg);
+  }
+}
+
+@keyframes char-torso-sway {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes char-climb-arm-l {
+  0%,
+  100% {
+    transform: translate3d(10px, -1px, 0) rotate(-6deg);
+  }
+  50% {
+    transform: translate3d(2px, 1px, 0) rotate(8deg);
+  }
+}
+
+@keyframes char-climb-arm-r {
+  0%,
+  100% {
+    transform: translate3d(2px, -1px, 0) rotate(-8deg);
+  }
+  50% {
+    transform: translate3d(10px, 1px, 0) rotate(6deg);
+  }
+}
+
+@keyframes char-slide-panic {
+  0%,
+  100% {
+    transform: rotate(-7deg) scale(1.02);
+  }
+  50% {
+    transform: rotate(7deg) scale(0.98);
+  }
+}
+
+.char-idle {
+  animation: char-breathe 2.6s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.char-walk .char-foot-l {
+  animation: char-foot-l 0.24s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.char-walk .char-foot-r {
+  animation: char-foot-r 0.24s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.char-walk .char-arm-l {
+  animation: char-arm-l 0.24s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.char-walk .char-arm-r {
+  animation: char-arm-r 0.24s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.char-walk .char-torso {
+  animation: char-torso-sway 0.24s ease-in-out infinite;
+  transform-origin: 32px 32px;
+}
+
+.char-climb .char-foot-l {
+  animation: char-foot-l 0.22s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.char-climb .char-foot-r {
+  animation: char-foot-r 0.22s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.char-climb .char-arm-l {
+  animation: char-climb-arm-l 0.22s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.char-climb .char-arm-r {
+  animation: char-climb-arm-r 0.22s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.char-climb .char-torso {
+  animation: char-torso-sway 0.22s ease-in-out infinite;
+  transform-origin: 32px 32px;
+}
+
+.char-slide {
+  animation: char-slide-panic 0.16s ease-in-out infinite;
+  transform-origin: 32px 32px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom thin scrollbar for compact side log */
+.thin-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(217, 175, 100, 0.25);
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dice-tumble,
+  .animate-dice-pop,
+  .animate-board-shake,
+  .animate-float-badge,
+  .animate-modal-in,
+  .animate-token-ring,
+  .char-idle,
+  .char-slide,
+  .char-walk .char-foot-l,
+  .char-walk .char-foot-r,
+  .char-walk .char-arm-l,
+  .char-walk .char-arm-r,
+  .char-walk .char-torso,
+  .char-climb .char-foot-l,
+  .char-climb .char-foot-r,
+  .char-climb .char-arm-l,
+  .char-climb .char-arm-r,
+  .char-climb .char-torso {
+    animation: none !important;
+  }
+}

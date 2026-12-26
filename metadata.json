@@ -1,0 +1,6 @@
+{
+  "name": "Ular Tangga",
+  "description": "Permainan papan Ular Tangga klasik bernuansa meja kayu Nusantara dengan mode lawan komputer maupun multipemain lokal 2–4 pemain.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
