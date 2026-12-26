@@ -111,9 +111,9 @@ export function BoardView({
         shakeBoard ? 'animate-board-shake' : ''
       }`}
     >
-      {/* Slim crisp dark frame so the rainbow board fills maximum space */}
-      <div className="relative rounded-xl bg-[#1f2124] p-1.5 sm:p-2 shadow-[0_22px_58px_rgba(0,0,0,0.62)] ring-2 ring-[#f3d166]/45">
-        <div className="relative aspect-square w-full overflow-hidden rounded-md bg-[#1d1d1d]">
+      {/* Slim warm golden-wood frame matching the cheerful meadow theme */}
+      <div className="relative rounded-2xl bg-gradient-to-b from-[#d8a352] via-[#c68f3c] to-[#a97228] p-1.5 sm:p-2 shadow-[0_14px_34px_rgba(32,58,72,0.28)] ring-2 ring-[#8a5b1e]/75">
+        <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[#1d1d1d] ring-1 ring-[#6f4816]/70">
           {/* 10x10 Colorful Rainbow Grid */}
           <div className="grid h-full w-full grid-cols-10 grid-rows-10">
             {cells.map(({ tile, row, col }) => {

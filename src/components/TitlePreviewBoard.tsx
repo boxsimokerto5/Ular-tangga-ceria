@@ -47,8 +47,8 @@ export function TitlePreviewBoard() {
         className="pointer-events-none absolute inset-0 translate-x-2.5 translate-y-2.5 rounded-2xl bg-[#1f1d1a]/18"
       />
 
-      <div className="relative overflow-hidden rounded-2xl border-[4px] border-[#1f2124] bg-[#1f2124] shadow-[0_18px_40px_rgba(25,22,18,0.22)]">
-        <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-[#1f2124]">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-b from-[#d8a352] via-[#c68f3c] to-[#a97228] p-2 shadow-[0_18px_36px_rgba(32,58,72,0.26)] ring-2 ring-[#8a5b1e]/75">
+        <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-[#1f2124] ring-1 ring-[#6f4816]/70">
           {/* 5x5 Rainbow Grid */}
           <div className="grid h-full w-full grid-cols-5 grid-rows-5">
             {cells.map((cell) => (

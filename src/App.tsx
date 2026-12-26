@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Home, Music, Pause, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { BoardView } from './components/BoardView';
+import { CheerfulBackdrop } from './components/CheerfulBackdrop';
 import { DiceWidget } from './components/DiceWidget';
 import { PauseModal, VictoryModal } from './components/Modals';
 import { TitleScreen } from './components/TitleScreen';
@@ -27,7 +28,6 @@ import type {
 } from './game/types';
 
 const STORAGE_KEY = 'ular_tangga_stats_v1';
-const BACKDROP_URL = '/src/assets/images/ulartangga_backdrop_1798298636257.jpg';
 
 const DEFAULT_STATS: SavedStats = {
   gamesPlayed: 0,
@@ -614,30 +614,20 @@ export default function App() {
     gameState === 'PLAYING' && !activePlayer?.isBot && !isRolling && !isAnimating && !winner;
 
   return (
-    <div className="relative flex min-h-screen w-full flex-col overflow-x-hidden bg-[#18221c] lg:h-screen lg:overflow-hidden">
-      {/* Subtle walnut tabletop background */}
-      <img
-        src={BACKDROP_URL}
-        alt=""
-        referrerPolicy="no-referrer"
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 h-full w-full object-cover object-center opacity-42"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 bg-gradient-to-br from-[#121a15]/84 via-[#18221c]/74 to-[#120f0b]/86"
-      />
+    <div className="relative flex min-h-screen w-full flex-col overflow-x-hidden bg-[#a9dff5] text-[#2d2316] lg:h-screen lg:overflow-hidden">
+      {/* Animated sunny sky, meadow, bunting flags & floating balloons */}
+      <CheerfulBackdrop />
 
-      {/* Slim Perimeter Game Header */}
-      <header className="relative z-20 flex h-12 shrink-0 items-center justify-between border-b border-[#d4a44d]/20 bg-[#17211a]/82 px-4 sm:px-5">
+      {/* Cheerful Sky-Blue Game Header */}
+      <header className="relative z-20 flex h-12 shrink-0 items-center justify-between border-b-2 border-[#1f7db0] bg-gradient-to-b from-[#39b1e6] to-[#2896cc] px-4 text-white shadow-[0_3px_10px_rgba(25,75,110,0.2)] sm:px-5">
         <div className="flex items-center gap-2.5">
-          <span className="font-serif text-lg font-bold tracking-tight text-[#faf2e1] whitespace-nowrap">
+          <span className="font-serif text-lg font-bold tracking-tight text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.18)] whitespace-nowrap">
             Ular Tangga
           </span>
-          <span className="hidden text-xs text-[#cbbd9f] sm:inline" aria-hidden="true">
+          <span className="hidden text-xs text-white/75 sm:inline" aria-hidden="true">
             ·
           </span>
-          <span className="hidden text-xs text-[#cbbd9f] sm:inline whitespace-nowrap">
+          <span className="hidden text-xs font-medium text-white/90 sm:inline whitespace-nowrap">
             {currentBoard.label}
           </span>
         </div>
@@ -648,27 +638,27 @@ export default function App() {
             onClick={toggleMusic}
             aria-label={stats.musicEnabled && !stats.muted ? 'Matikan musik latar' : 'Nyalakan musik latar'}
             title={stats.musicEnabled && !stats.muted ? 'Matikan musik' : 'Nyalakan musik'}
-            className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-[#e3b555] ${
+            className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white ${
               stats.musicEnabled && !stats.muted
-                ? 'text-[#f8e14b]'
-                : 'text-[#a39a86]'
+                ? 'text-[#ffe666] drop-shadow-[0_1px_1px_rgba(0,0,0,0.25)]'
+                : 'text-white/60'
             }`}
           >
-            <Music className="h-[17px] w-[17px]" />
+            <Music className="h-[18px] w-[18px]" />
           </button>
           <button
             type="button"
             onClick={toggleMute}
             aria-label={stats.muted ? 'Nyalakan semua suara' : 'Matikan semua suara'}
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-[#e7decb] transition-colors hover:bg-white/10 hover:text-[#f2cb72] focus-visible:outline-2 focus-visible:outline-[#e3b555]"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
           >
-            {stats.muted ? <VolumeX className="h-[17px] w-[17px]" /> : <Volume2 className="h-[17px] w-[17px]" />}
+            {stats.muted ? <VolumeX className="h-[18px] w-[18px]" /> : <Volume2 className="h-[18px] w-[18px]" />}
           </button>
           <button
             type="button"
             onClick={startNewGame}
             aria-label="Ulangi permainan"
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-[#e7decb] transition-colors hover:bg-white/10 hover:text-[#f2cb72] focus-visible:outline-2 focus-visible:outline-[#e3b555]"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
           >
             <RotateCcw className="h-[17px] w-[17px]" />
           </button>
@@ -676,7 +666,7 @@ export default function App() {
             type="button"
             onClick={() => setGameState('PAUSED')}
             aria-label="Jeda dan aturan"
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-[#e7decb] transition-colors hover:bg-white/10 hover:text-[#f2cb72] focus-visible:outline-2 focus-visible:outline-[#e3b555]"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
           >
             <Pause className="h-[17px] w-[17px]" />
           </button>
@@ -684,15 +674,15 @@ export default function App() {
             type="button"
             onClick={returnToMenu}
             aria-label="Kembali ke menu utama"
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-[#e7decb] transition-colors hover:bg-white/10 hover:text-[#f2cb72] focus-visible:outline-2 focus-visible:outline-[#e3b555]"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
           >
-            <Home className="h-[17px] w-[17px]" />
+            <Home className="h-[18px] w-[18px]" />
           </button>
         </div>
       </header>
 
-      {/* Main Playfield + Slim Dice Control Column */}
-      <main className="relative z-10 flex flex-1 flex-col items-center justify-center gap-3 p-2 sm:p-3 lg:flex-row lg:items-center lg:gap-4 lg:px-5 lg:py-2.5">
+      {/* Main Playfield + Slim Warm Honey-Cream Dice Panel */}
+      <main className="relative z-10 flex flex-1 flex-col items-center justify-center gap-3 p-2.5 sm:p-3.5 lg:flex-row lg:items-center lg:gap-5 lg:px-6 lg:py-2.5">
         {/* Centerpiece: Expansive Rainbow 10x10 Board */}
         <div className="flex w-full items-center justify-center lg:flex-1">
           <BoardView
@@ -707,18 +697,18 @@ export default function App() {
           />
         </div>
 
-        {/* Slim Right Side Dice Panel */}
-        <aside className="flex w-full max-w-[min(calc(100vh-4.6rem),840px)] flex-col gap-2.5 rounded-xl bg-[#1e2921]/92 p-3 shadow-[0_14px_38px_rgba(0,0,0,0.45)] ring-1 ring-[#d4a44d]/25 lg:max-h-[calc(100vh-4.2rem)] lg:w-[216px] lg:shrink-0 lg:p-3.5">
+        {/* Slim Warm Honey-Cream Dice Panel matching the sunny mockup */}
+        <aside className="flex w-full max-w-[min(calc(100vh-4.6rem),840px)] flex-col gap-2.5 rounded-2xl border-2 border-[#d4a44d] bg-gradient-to-b from-[#fff2c2]/95 to-[#f6de94]/95 p-3 shadow-[0_12px_28px_rgba(62,48,18,0.2)] lg:max-h-[calc(100vh-4.2rem)] lg:w-[218px] lg:shrink-0 lg:p-3.5">
           {/* Active Turn Status & Compact Dice */}
-          <div className="flex items-center justify-between gap-3 border-b border-[#d4a44d]/20 pb-2.5 lg:flex-col lg:items-center lg:gap-2.5 lg:pb-3 lg:text-center">
+          <div className="flex items-center justify-between gap-3 border-b border-[#cfa24a]/45 pb-2.5 lg:flex-col lg:items-center lg:gap-2.5 lg:pb-3 lg:text-center">
             <div className="min-w-0 flex-1 lg:w-full">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-[#cbbd9f] lg:justify-center">
-                <PlayerAvatar player={activePlayer} className="h-6 w-6" />
-                <span className="truncate font-semibold text-[#faf2e1]">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#5a421f] lg:justify-center">
+                <PlayerAvatar player={activePlayer} className="h-7 w-7" />
+                <span className="truncate text-[13px] font-bold text-[#352410]">
                   {activePlayer.isBot ? 'Komputer' : activePlayer.name}
                 </span>
               </div>
-              <div className="mt-0.5 truncate text-[11px] text-[#d6ccb7] lg:mt-1 lg:whitespace-normal">
+              <div className="mt-0.5 truncate text-[11px] font-medium text-[#5e4826] lg:mt-1 lg:whitespace-normal">
                 {statusMessage}
               </div>
             </div>
@@ -736,10 +726,10 @@ export default function App() {
                 type="button"
                 onClick={performRoll}
                 disabled={!canHumanRoll}
-                className={`min-h-[40px] cursor-pointer whitespace-nowrap rounded-lg px-4 py-2 text-xs font-bold transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f5d07a] lg:w-full lg:py-2.5 lg:text-[13px] ${
+                className={`min-h-[42px] cursor-pointer whitespace-nowrap rounded-xl border-2 px-4 py-2 text-xs font-bold transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2896cc] lg:w-full lg:py-2.5 lg:text-[13px] ${
                   canHumanRoll
-                    ? 'bg-[#d49a26] text-[#1a1308] shadow-[0_4px_14px_rgba(212,154,38,0.28)] hover:bg-[#e2aa36] active:translate-y-0.5'
-                    : 'cursor-not-allowed bg-[#2c392f] text-[#9b9687]'
+                    ? 'border-[#b97714] bg-gradient-to-b from-[#ffdd64] to-[#f4b632] text-[#3a2508] shadow-[0_3px_0_#b97714] hover:from-[#ffe57d] hover:to-[#f9c142] active:translate-y-0.5 active:shadow-[0_1px_0_#b97714]'
+                    : 'cursor-not-allowed border-[#cbb47b] bg-[#ebdcae] text-[#8a764c]'
                 }`}
               >
                 {activePlayer.isBot
@@ -754,25 +744,27 @@ export default function App() {
           </div>
 
           {/* Slim Player Progress List */}
-          <div className="space-y-1.5 lg:border-b lg:border-[#d4a44d]/20 lg:pb-2.5">
-            <div className="hidden text-[11px] font-medium text-[#cbbd9f] lg:block">Posisi</div>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-1 lg:gap-1">
+          <div className="space-y-1.5 lg:border-b lg:border-[#cfa24a]/45 lg:pb-2.5">
+            <div className="hidden text-[11px] font-bold text-[#634822] lg:block">Posisi</div>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-1 lg:gap-1.5">
               {players.map((p, idx) => {
                 const isTurn = idx === activePlayerIndex;
                 return (
                   <div
                     key={p.id}
-                    className={`flex items-center justify-between rounded-lg px-2 py-1.5 transition-colors ${
-                      isTurn ? 'bg-[#2e3e32] ring-1 ring-[#d4a44d]/45' : 'bg-[#17211a]/70'
+                    className={`flex items-center justify-between rounded-xl px-2 py-1.5 transition-colors ${
+                      isTurn
+                        ? 'bg-[#fffaf0] ring-2 ring-[#cf9226] shadow-sm'
+                        : 'bg-[#fff7df]/75 ring-1 ring-[#d7b56a]/70'
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-1.5">
                       <PlayerAvatar player={p} className="h-6 w-6" />
-                      <span className="truncate text-[11px] font-semibold text-[#f5efe2]">
+                      <span className="truncate text-[11px] font-bold text-[#352410]">
                         {p.name}
                       </span>
                     </div>
-                    <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#f2cb72]">
+                    <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#a6610c]">
                       {p.position}
                     </span>
                   </div>
@@ -783,28 +775,28 @@ export default function App() {
 
           {/* Compact Move History (desktop only) */}
           <div className="hidden min-h-0 flex-1 flex-col lg:flex">
-            <div className="mb-1 text-[11px] font-medium text-[#cbbd9f]">Riwayat</div>
+            <div className="mb-1 text-[11px] font-bold text-[#634822]">Riwayat</div>
             {logs.length === 0 ? (
-              <div className="text-[11px] text-[#9c927d]">Belum ada langkah.</div>
+              <div className="text-[11px] text-[#755b33]">Belum ada langkah.</div>
             ) : (
               <ul className="thin-scroll space-y-1 overflow-y-auto pr-0.5 text-[11px]">
                 {logs.slice(0, 4).map((entry) => (
-                  <li key={entry.id} className="flex items-start gap-1.5 leading-snug text-[#dcd3c0]">
+                  <li key={entry.id} className="flex items-start gap-1.5 leading-snug text-[#463318]">
                     <span
                       style={{ backgroundColor: entry.playerColor }}
                       className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
                       aria-hidden="true"
                     />
                     <span>
-                      <strong className="font-semibold text-[#f5efe2]">{entry.playerName}:</strong>{' '}
+                      <strong className="font-bold text-[#2b1d0d]">{entry.playerName}:</strong>{' '}
                       <span
                         className={
                           entry.kind === 'ladder'
-                            ? 'text-[#7cd4a6]'
+                            ? 'font-semibold text-[#1b6e3a]'
                             : entry.kind === 'snake'
-                              ? 'text-[#f29d8d]'
+                              ? 'font-semibold text-[#b2291e]'
                               : entry.kind === 'six' || entry.kind === 'win'
-                                ? 'text-[#f2cb72]'
+                                ? 'font-semibold text-[#9a5c05]'
                                 : ''
                         }
                       >
@@ -818,7 +810,7 @@ export default function App() {
           </div>
 
           {/* Compact Keyboard Hint */}
-          <div className="hidden text-[10px] text-[#9e9480] lg:block">
+          <div className="hidden text-[10px] font-medium text-[#6f5730] lg:block">
             Spasi Lempar · P Jeda · M Suara
           </div>
         </aside>

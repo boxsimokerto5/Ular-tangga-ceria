@@ -1,6 +1,7 @@
 import { Music, Volume2, VolumeX } from 'lucide-react';
 import { BOARD_PRESETS, DEFAULT_MODE_LABELS } from '../game/boardConfig';
 import type { BoardPresetId, GameMode, GameRules, SavedStats } from '../game/types';
+import { CheerfulBackdrop } from './CheerfulBackdrop';
 import { TitlePreviewBoard } from './TitlePreviewBoard';
 
 interface TitleScreenProps {
@@ -50,32 +51,9 @@ export function TitleScreen({
   onStart,
 }: TitleScreenProps) {
   return (
-    <div className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#fff9ea] px-4 py-8 text-[#1f1d1a] sm:px-8">
-      {/* Subtle full-bleed rainbow checkerboard wash echoing the 10x10 board */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 grid grid-cols-6 grid-rows-4 opacity-[0.14] sm:grid-cols-10 sm:grid-rows-6"
-      >
-        {Array.from({ length: 60 }).map((_, idx) => {
-          const col = idx % 10;
-          const row = Math.floor(idx / 10);
-          return (
-            <div
-              key={idx}
-              style={{
-                backgroundColor: BG_TILE_COLORS[(row * 2 + col) % BG_TILE_COLORS.length],
-              }}
-              className="border border-[#1f1d1a]/15"
-            />
-          );
-        })}
-      </div>
-
-      {/* Crisp radial sunlight scrim so text and controls stay ultra-legible */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_center,rgba(255,250,235,0.92)_0%,rgba(255,248,228,0.72)_60%,rgba(255,244,214,0.52)_100%)]"
-      />
+    <div className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#a9dff5] px-4 py-8 text-[#1f1d1a] sm:px-8">
+      {/* Shared animated sunny sky, meadow, bunting & floating balloons */}
+      <CheerfulBackdrop soften withHeaderOffset={false} />
 
       {/* Top rainbow accent bar tying the screen directly to the board colors */}
       <div

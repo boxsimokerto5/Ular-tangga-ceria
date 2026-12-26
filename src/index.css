@@ -289,6 +289,112 @@
   transform-origin: 32px 32px;
 }
 
+@keyframes balloon-float-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-3deg);
+  }
+  50% {
+    transform: translate3d(6px, -16px, 0) rotate(4deg);
+  }
+}
+
+@keyframes balloon-float-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(3deg);
+  }
+  50% {
+    transform: translate3d(-7px, -20px, 0) rotate(-4deg);
+  }
+}
+
+@keyframes balloon-float-c {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(4px, -13px, 0) rotate(3.5deg);
+  }
+}
+
+@keyframes bunting-sway-l {
+  0%,
+  100% {
+    transform: rotate(-1.5deg);
+  }
+  50% {
+    transform: rotate(1.5deg);
+  }
+}
+
+@keyframes bunting-sway-r {
+  0%,
+  100% {
+    transform: rotate(1.5deg);
+  }
+  50% {
+    transform: rotate(-1.5deg);
+  }
+}
+
+@keyframes sparkle-twinkle {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.85) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15) rotate(12deg);
+  }
+}
+
+@keyframes cloud-glide {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(26px, 0, 0);
+  }
+}
+
+.anim-balloon-a {
+  animation: balloon-float-a 5.4s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+.anim-balloon-b {
+  animation: balloon-float-b 6.6s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+.anim-balloon-c {
+  animation: balloon-float-c 4.8s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+.anim-bunting-l {
+  animation: bunting-sway-l 5.2s ease-in-out infinite;
+  transform-origin: 0% 0%;
+}
+
+.anim-bunting-r {
+  animation: bunting-sway-r 5.6s ease-in-out infinite;
+  transform-origin: 100% 0%;
+}
+
+.anim-sparkle {
+  animation: sparkle-twinkle 3.2s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.anim-cloud {
+  animation: cloud-glide 16s ease-in-out infinite;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
@@ -301,7 +407,7 @@
   background: transparent;
 }
 .thin-scroll::-webkit-scrollbar-thumb {
-  background: rgba(217, 175, 100, 0.25);
+  background: rgba(180, 128, 38, 0.32);
   border-radius: 9999px;
 }
 
@@ -323,7 +429,14 @@
   .char-climb .char-foot-r,
   .char-climb .char-arm-l,
   .char-climb .char-arm-r,
-  .char-climb .char-torso {
+  .char-climb .char-torso,
+  .anim-balloon-a,
+  .anim-balloon-b,
+  .anim-balloon-c,
+  .anim-bunting-l,
+  .anim-bunting-r,
+  .anim-sparkle,
+  .anim-cloud {
     animation: none !important;
   }
 }
