@@ -75,3 +75,40 @@ export interface SavedStats {
   musicEnabled: boolean;
   volume: number;
 }
+
+export type OnlineRoomStatus = 'waiting' | 'playing' | 'finished';
+
+export interface OnlineMoveEvent {
+  seq: number;
+  playerIndex: number;
+  dice: number;
+  startPos: number;
+  landPos: number;
+  finalPos: number;
+  bounced: boolean;
+  linkId: string | null;
+  linkFrom: number | null;
+  linkTo: number | null;
+  linkKind: 'ladder' | 'snake' | null;
+  isBonusSix: boolean;
+  isWin: boolean;
+}
+
+export interface OnlineRoom {
+  id: string;
+  code: string;
+  status: OnlineRoomStatus;
+  preset: BoardPresetId;
+  bonus_on_six: boolean;
+  exact_finish: boolean;
+  active_player_index: number;
+  last_dice: number;
+  turn_seq: number;
+  last_move: OnlineMoveEvent | null;
+  players: Player[];
+  winner_index: number | null;
+  host_client_id: string;
+  guest_client_id: string | null;
+  created_at: string;
+  updated_at: string;
+}

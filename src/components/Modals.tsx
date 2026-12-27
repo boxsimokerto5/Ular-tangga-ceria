@@ -15,6 +15,7 @@ interface PauseModalProps {
   onResume: () => void;
   onRestart: () => void;
   onMenu: () => void;
+  isOnline?: boolean;
 }
 
 export function PauseModal({
@@ -29,6 +30,7 @@ export function PauseModal({
   onResume,
   onRestart,
   onMenu,
+  isOnline = false,
 }: PauseModalProps) {
   return (
     <div
@@ -104,19 +106,21 @@ export function PauseModal({
           >
             Lanjutkan
           </button>
-          <button
-            type="button"
-            onClick={onRestart}
-            className="min-h-[44px] cursor-pointer whitespace-nowrap rounded-xl border-2 border-[#1f7db0] bg-[#32a4de] px-4 py-2.5 text-sm font-bold text-white shadow-[0_3px_0_#1f7db0] hover:bg-[#42b0e8] focus-visible:outline-2 focus-visible:outline-[#2896cc]"
-          >
-            Ulangi
-          </button>
+          {!isOnline && (
+            <button
+              type="button"
+              onClick={onRestart}
+              className="min-h-[44px] cursor-pointer whitespace-nowrap rounded-xl border-2 border-[#1f7db0] bg-[#32a4de] px-4 py-2.5 text-sm font-bold text-white shadow-[0_3px_0_#1f7db0] hover:bg-[#42b0e8] focus-visible:outline-2 focus-visible:outline-[#2896cc]"
+            >
+              Ulangi
+            </button>
+          )}
           <button
             type="button"
             onClick={onMenu}
             className="min-h-[44px] cursor-pointer whitespace-nowrap rounded-xl border-2 border-[#d4b672] bg-white px-4 py-2.5 text-sm font-semibold text-[#473822] hover:bg-[#fff2ce] focus-visible:outline-2 focus-visible:outline-[#2896cc]"
           >
-            Menu Utama
+            {isOnline ? 'Keluar Ruang' : 'Menu Utama'}
           </button>
         </div>
       </div>
@@ -130,6 +134,7 @@ interface VictoryModalProps {
   stats: SavedStats;
   onPlayAgain: () => void;
   onMenu: () => void;
+  isOnline?: boolean;
 }
 
 export function VictoryModal({
@@ -138,6 +143,7 @@ export function VictoryModal({
   stats,
   onPlayAgain,
   onMenu,
+  isOnline = false,
 }: VictoryModalProps) {
   const sorted = [...players].sort((a, b) => b.position - a.position || a.rolls - b.rolls);
 
@@ -199,14 +205,14 @@ export function VictoryModal({
             className="flex min-h-[46px] flex-1 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl border-2 border-[#b97714] bg-gradient-to-b from-[#ffdd64] to-[#f4b632] px-5 py-2.5 text-sm font-bold text-[#3a2508] shadow-[0_3px_0_#b97714] hover:from-[#ffe57d] hover:to-[#f9c142] focus-visible:outline-2 focus-visible:outline-[#2896cc]"
           >
             <RotateCcw className="h-4 w-4" />
-            <span>Main Lagi</span>
+            <span>{isOnline ? 'Main Lagi Bersama' : 'Main Lagi'}</span>
           </button>
           <button
             type="button"
             onClick={onMenu}
             className="min-h-[46px] cursor-pointer whitespace-nowrap rounded-xl border-2 border-[#d4b672] bg-white px-5 py-2.5 text-sm font-semibold text-[#473822] hover:bg-[#fff2ce] focus-visible:outline-2 focus-visible:outline-[#2896cc]"
           >
-            Menu Utama
+            {isOnline ? 'Keluar Ruang' : 'Menu Utama'}
           </button>
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { Music, Volume2, VolumeX } from 'lucide-react';
+import { Globe, Music, Volume2, VolumeX } from 'lucide-react';
 import { BOARD_PRESETS, DEFAULT_MODE_LABELS } from '../game/boardConfig';
 import type { BoardPresetId, GameMode, GameRules, SavedStats } from '../game/types';
 import { CheerfulBackdrop } from './CheerfulBackdrop';
@@ -21,6 +21,7 @@ interface TitleScreenProps {
   musicEnabled: boolean;
   onToggleMusic: () => void;
   onStart: () => void;
+  onOpenOnline: () => void;
 }
 
 const MODE_ACTIVE_COLORS: Record<GameMode, string> = {
@@ -56,6 +57,7 @@ export function TitleScreen({
   musicEnabled,
   onToggleMusic,
   onStart,
+  onOpenOnline,
 }: TitleScreenProps) {
   return (
     <div className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#a9dff5] px-4 py-8 text-[#1f1d1a] sm:px-8">
@@ -268,14 +270,22 @@ export function TitleScreen({
               </div>
             </div>
 
-            {/* Primary Start CTA */}
-            <div className="pt-1">
+            {/* Primary Start CTAs */}
+            <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:items-center">
               <button
                 type="button"
                 onClick={onStart}
-                className="min-h-[52px] w-full cursor-pointer whitespace-nowrap rounded-xl border-[3px] border-[#1f2124] bg-[#f8e14b] px-8 py-3 text-base font-bold text-[#1f2124] shadow-[0_5px_0_#1f2124] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#ffe95e] active:translate-y-0.5 active:shadow-[0_2px_0_#1f2124] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#32a4de] sm:w-auto"
+                className="min-h-[52px] flex-1 cursor-pointer whitespace-nowrap rounded-xl border-[3px] border-[#1f2124] bg-[#f8e14b] px-7 py-3 text-base font-bold text-[#1f2124] shadow-[0_5px_0_#1f2124] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#ffe95e] active:translate-y-0.5 active:shadow-[0_2px_0_#1f2124] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#32a4de]"
               >
                 Mulai Bermain
+              </button>
+              <button
+                type="button"
+                onClick={onOpenOnline}
+                className="flex min-h-[52px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl border-[3px] border-[#1f2124] bg-[#32a4de] px-5 py-3 text-sm font-bold text-white shadow-[0_5px_0_#1f2124] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#46b3eb] active:translate-y-0.5 active:shadow-[0_2px_0_#1f2124] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#32a4de]"
+              >
+                <Globe className="h-4 w-4 shrink-0" />
+                <span>Online 2P</span>
               </button>
             </div>
           </div>

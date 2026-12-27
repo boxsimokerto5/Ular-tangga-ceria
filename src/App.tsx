@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Home, Music, Pause, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { Check, Copy, Home, Music, Pause, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { BoardView } from './components/BoardView';
 import { CheerfulBackdrop } from './components/CheerfulBackdrop';
 import { DiceWidget } from './components/DiceWidget';
 import { PauseModal, VictoryModal } from './components/Modals';
+import { OnlineLobbyModal } from './components/OnlineLobbyModal';
 import { TitleScreen } from './components/TitleScreen';
 import { PlayerAvatar } from './components/TokenMark';
 import { VolumeSlider } from './components/VolumeControl';
@@ -16,6 +17,15 @@ import {
   tileFacingAngle,
   tileToCenter,
 } from './game/boardConfig';
+import {
+  buildRoomInviteUrl,
+  fetchOnlineRoom,
+  getMySeatIndex,
+  normalizeRoomCode,
+  rematchOnlineRoom,
+  rollOnlineDice,
+  subscribeToRoom,
+} from './game/onlineService';
 import type {
   BoardPresetId,
   GameLogEntry,
@@ -23,10 +33,13 @@ import type {
   GameRules,
   GameState,
   JumpLink,
+  OnlineMoveEvent,
+  OnlineRoom,
   Player,
   SavedStats,
   VisualTokenPosition,
 } from './game/types';
+import { isSupabaseConfigured } from './lib/supabase';
 
 const STORAGE_KEY = 'ular_tangga_stats_v1';
 
@@ -118,11 +131,29 @@ export default function App() {
   const [winner, setWinner] = useState<Player | null>(null);
   const [statusMessage, setStatusMessage] = useState('Giliranmu — lempar dadu!');
 
+  // Online 2-player (Supabase Realtime) state
+  const [onlineRoom, setOnlineRoom] = useState<OnlineRoom | null>(null);
+  const [opponentOnline, setOpponentOnline] = useState(false);
+  const [lobbyOpen, setLobbyOpen] = useState(false);
+  const [initialJoinCode, setInitialJoinCode] = useState('');
+  const [onlineBusy, setOnlineBusy] = useState(false);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [codeCopied, setCodeCopied] = useState(false);
+
   const runIdRef = useRef(0);
   const logIdRef = useRef(1);
   const floatIdRef = useRef(1);
+  const lastProcessedSeqRef = useRef(0);
+  const onlineRoomRef = useRef<OnlineRoom | null>(null);
+  onlineRoomRef.current = onlineRoom;
   const gameStateRef = useRef(gameState);
   gameStateRef.current = gameState;
+
+  const isOnline = onlineRoom !== null && onlineRoom.status !== 'waiting';
+  const mySeatIndex = useMemo(
+    () => (onlineRoom ? getMySeatIndex(onlineRoom) : null),
+    [onlineRoom]
+  );
 
   const currentBoard = BOARD_PRESETS[preset];
   const linkMap = useMemo(() => {
@@ -266,6 +297,17 @@ export default function App() {
     setGameState('PLAYING');
   }, [mode, resetMatchState]);
 
+  const setRoomUrlParam = useCallback((code: string | null) => {
+    try {
+      const url = new URL(window.location.href);
+      if (code) url.searchParams.set('room', code);
+      else url.searchParams.delete('room');
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history API restrictions gracefully
+    }
+  }, []);
+
   const returnToMenu = useCallback(() => {
     runIdRef.current += 1;
     setIsRolling(false);
@@ -273,8 +315,15 @@ export default function App() {
     setVisualPositions({});
     setActiveLinkId(null);
     setHighlightedTile(null);
+    setOnlineRoom(null);
+    setOpponentOnline(false);
+    setOnlineBusy(false);
+    setOnlineError(null);
+    setLobbyOpen(false);
+    lastProcessedSeqRef.current = 0;
+    setRoomUrlParam(null);
     setGameState('TITLE_MENU');
-  }, []);
+  }, [setRoomUrlParam]);
 
   /**
    * Animate a top-down character walking tile-by-tile, automatically facing the travel direction.
@@ -580,6 +629,332 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [activePlayer, gameState, isAnimating, isRolling, performRoll, winner]);
 
+  // Animate a server-authoritative online move identically on both clients
+  const playRemoteMove = useCallback(
+    async (room: OnlineRoom, move: OnlineMoveEvent) => {
+      const runId = runIdRef.current;
+      const movingPlayer = room.players[move.playerIndex];
+      if (!movingPlayer) return;
+
+      setOnlineError(null);
+      setIsRolling(true);
+      setStatusMessage(`${movingPlayer.name} melempar dadu...`);
+
+      // Tumble dice visually before locking onto the server-rolled value
+      const tumbleSteps = 6;
+      for (let i = 0; i < tumbleSteps; i++) {
+        if (runId !== runIdRef.current) return;
+        const preview = i === tumbleSteps - 1 ? move.dice : Math.floor(Math.random() * 6) + 1;
+        setDiceValue(preview);
+        sound.playDiceTick();
+        await delay(50 + i * 10);
+      }
+
+      if (runId !== runIdRef.current) return;
+      sound.playDiceLand();
+      setIsRolling(false);
+      setIsAnimating(true);
+
+      const forwardTiles: number[] = [];
+      const bounceTiles: number[] = [];
+      if (move.bounced) {
+        for (let t = move.startPos + 1; t <= TOTAL_TILES; t++) forwardTiles.push(t);
+        for (let t = TOTAL_TILES - 1; t >= move.landPos; t--) bounceTiles.push(t);
+      } else {
+        for (let t = move.startPos + 1; t <= move.landPos; t++) forwardTiles.push(t);
+      }
+
+      setStatusMessage(`${movingPlayer.name} dapat ${move.dice} — berjalan...`);
+      const okForward = await animateHops(runId, movingPlayer.id, move.startPos, forwardTiles);
+      if (!okForward) return;
+
+      if (move.bounced && bounceTiles.length > 0) {
+        showFloat(TOTAL_TILES, `Memantul ke ${move.landPos}`, 'bounce');
+        pushLog(movingPlayer, `Dapat ${move.dice}, memantul kembali ke ${move.landPos}`, 'bounce');
+        const okBounce = await animateHops(runId, movingPlayer.id, TOTAL_TILES, bounceTiles, true);
+        if (!okBounce) return;
+      }
+
+      if (move.linkId && move.linkFrom !== null && move.linkTo !== null && move.linkKind) {
+        const presetLinks = BOARD_PRESETS[room.preset].links;
+        const linkObj = presetLinks.find((l) => l.id === move.linkId) ?? {
+          id: move.linkId,
+          from: move.linkFrom,
+          to: move.linkTo,
+          kind: move.linkKind,
+        };
+        await delay(130);
+        if (runId !== runIdRef.current) return;
+        const okLink = await animateJumpLink(runId, movingPlayer.id, linkObj);
+        if (!okLink) return;
+        if (linkObj.kind === 'ladder') {
+          pushLog(movingPlayer, `Dapat ${move.dice}, naik tangga ${linkObj.from} → ${linkObj.to}`, 'ladder');
+        } else {
+          pushLog(movingPlayer, `Dapat ${move.dice}, turun ular ${linkObj.from} → ${linkObj.to}`, 'snake');
+        }
+      } else if (!move.bounced) {
+        pushLog(
+          movingPlayer,
+          `Dapat ${move.dice}, maju ke kotak ${move.finalPos}`,
+          move.dice === 6 ? 'six' : 'move'
+        );
+      }
+
+      setVisualPositions((prev) => {
+        const next = { ...prev };
+        delete next[movingPlayer.id];
+        return next;
+      });
+      setHighlightedTile(move.finalPos);
+      setPlayers(room.players);
+      setActivePlayerIndex(room.active_player_index);
+      setIsAnimating(false);
+
+      if (move.isWin || room.status === 'finished') {
+        const wonPlayer = room.players[room.winner_index ?? move.playerIndex] ?? movingPlayer;
+        sound.playVictory();
+        pushLog(wonPlayer, 'Berhasil mencapai kotak 100!', 'win');
+        setWinner(wonPlayer);
+        setStatusMessage(`${wonPlayer.name} menang!`);
+        setGameState('GAME_OVER');
+        return;
+      }
+
+      if (move.isBonusSix) {
+        sound.playBonusSix();
+        showFloat(move.finalPos, 'Dadu 6! Lempar lagi', 'six');
+        setStatusMessage(`${movingPlayer.name} dapat 6 — lempar lagi!`);
+      } else {
+        const nextP = room.players[room.active_player_index];
+        setStatusMessage(`Giliran ${nextP?.name ?? 'Lawan'}`);
+      }
+    },
+    [animateHops, animateJumpLink, pushLog, showFloat]
+  );
+
+  const applyOnlineRoomSnapshot = useCallback(
+    (incoming: OnlineRoom, isInitial = false) => {
+      setOnlineRoom(incoming);
+      setPreset(incoming.preset);
+      setRules({
+        bonusOnSix: incoming.bonus_on_six,
+        exactFinish: incoming.exact_finish,
+      });
+
+      if (incoming.status === 'waiting') {
+        lastProcessedSeqRef.current = incoming.turn_seq;
+        setRoomUrlParam(incoming.code);
+        return;
+      }
+
+      // Close waiting modal & enter game board when Player 2 joins
+      setLobbyOpen(false);
+      setRoomUrlParam(incoming.code);
+
+      if (isInitial) {
+        runIdRef.current += 1;
+        lastProcessedSeqRef.current = incoming.turn_seq;
+        setPlayers(incoming.players);
+        setActivePlayerIndex(incoming.active_player_index);
+        setDiceValue(incoming.last_dice);
+        setIsRolling(false);
+        setIsAnimating(false);
+        setVisualPositions({});
+        setActiveLinkId(null);
+        setHighlightedTile(null);
+        setLogs([]);
+        if (incoming.status === 'finished' && incoming.winner_index !== null) {
+          const w = incoming.players[incoming.winner_index] ?? null;
+          setWinner(w);
+          setStatusMessage(w ? `${w.name} menang!` : 'Permainan selesai');
+          setGameState('GAME_OVER');
+        } else {
+          setWinner(null);
+          const cur = incoming.players[incoming.active_player_index];
+          setStatusMessage(`Giliran ${cur?.name ?? 'Pemain 1'} — lempar dadu`);
+          setGameState('PLAYING');
+        }
+        return;
+      }
+
+      // Match just transitioned from waiting -> playing
+      if (gameStateRef.current === 'TITLE_MENU') {
+        runIdRef.current += 1;
+        lastProcessedSeqRef.current = incoming.turn_seq;
+        setPlayers(incoming.players);
+        setActivePlayerIndex(incoming.active_player_index);
+        setDiceValue(incoming.last_dice);
+        setIsRolling(false);
+        setIsAnimating(false);
+        setVisualPositions({});
+        setActiveLinkId(null);
+        setHighlightedTile(null);
+        setLogs([]);
+        setWinner(null);
+        const cur = incoming.players[incoming.active_player_index];
+        setStatusMessage(`Giliran ${cur?.name ?? 'Pemain 1'} — lempar dadu`);
+        setGameState('PLAYING');
+        if (sound.isMusicEnabled() && !sound.isMuted()) {
+          sound.startMusic();
+        }
+        return;
+      }
+
+      // Idempotent guard: skip if already processed this turn sequence
+      if (incoming.turn_seq <= lastProcessedSeqRef.current) return;
+
+      // Rematch reset event (turn_seq advanced with last_move === null)
+      if (!incoming.last_move) {
+        runIdRef.current += 1;
+        lastProcessedSeqRef.current = incoming.turn_seq;
+        setPlayers(incoming.players);
+        setActivePlayerIndex(incoming.active_player_index);
+        setDiceValue(1);
+        setIsRolling(false);
+        setIsAnimating(false);
+        setVisualPositions({});
+        setActiveLinkId(null);
+        setHighlightedTile(null);
+        setLogs([]);
+        setWinner(null);
+        const cur = incoming.players[incoming.active_player_index];
+        setStatusMessage(`Pertandingan baru! Giliran ${cur?.name ?? 'Pemain 1'}`);
+        setGameState('PLAYING');
+        return;
+      }
+
+      // New authoritative dice roll from server
+      lastProcessedSeqRef.current = incoming.turn_seq;
+      void playRemoteMove(incoming, incoming.last_move);
+    },
+    [playRemoteMove, setRoomUrlParam]
+  );
+
+  // Subscribe to Supabase Realtime + Presence whenever inside a room
+  const onlineRoomCode = onlineRoom?.code ?? null;
+  useEffect(() => {
+    if (!onlineRoomCode) return;
+    const unsubscribe = subscribeToRoom(
+      onlineRoomCode,
+      mySeatIndex,
+      (updated) => applyOnlineRoomSnapshot(updated, false),
+      (present) => setOpponentOnline(present)
+    );
+    return unsubscribe;
+  }, [onlineRoomCode, mySeatIndex, applyOnlineRoomSnapshot]);
+
+  // Auto-detect ?room=CODE in URL on first load (invite link or reconnect on refresh)
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let code = '';
+    try {
+      const params = new URLSearchParams(window.location.search);
+      code = normalizeRoomCode(params.get('room') ?? '');
+    } catch {
+      return;
+    }
+    if (code.length !== 6) return;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const existing = await fetchOnlineRoom(code);
+        if (cancelled) return;
+        if (existing && getMySeatIndex(existing) !== null) {
+          applyOnlineRoomSnapshot(existing, true);
+          if (existing.status === 'waiting') {
+            setLobbyOpen(true);
+          }
+        } else {
+          setInitialJoinCode(code);
+          setLobbyOpen(true);
+        }
+      } catch {
+        if (!cancelled) {
+          setInitialJoinCode(code);
+          setLobbyOpen(true);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyOnlineRoomSnapshot]);
+
+  const handleRoomReady = useCallback(
+    (room: OnlineRoom) => {
+      if (sound.isMusicEnabled() && !sound.isMuted()) {
+        sound.startMusic();
+      }
+      applyOnlineRoomSnapshot(room, true);
+      if (room.status === 'waiting') {
+        setLobbyOpen(true);
+      }
+    },
+    [applyOnlineRoomSnapshot]
+  );
+
+  const handleRollTrigger = useCallback(async () => {
+    const room = onlineRoomRef.current;
+    if (!room) {
+      void performRoll();
+      return;
+    }
+    if (
+      gameStateRef.current !== 'PLAYING' ||
+      room.status !== 'playing' ||
+      isRolling ||
+      isAnimating ||
+      onlineBusy ||
+      winner
+    ) {
+      return;
+    }
+    const seat = getMySeatIndex(room);
+    if (seat === null || room.active_player_index !== seat) return;
+
+    setOnlineBusy(true);
+    setOnlineError(null);
+    try {
+      const updated = await rollOnlineDice(room.id, room.turn_seq);
+      applyOnlineRoomSnapshot(updated, false);
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Gagal melempar dadu.');
+    } finally {
+      setOnlineBusy(false);
+    }
+  }, [applyOnlineRoomSnapshot, isAnimating, isRolling, onlineBusy, performRoll, winner]);
+
+  const handleRematchOnline = useCallback(async () => {
+    const room = onlineRoomRef.current;
+    if (!room) {
+      startNewGame();
+      return;
+    }
+    setOnlineBusy(true);
+    setOnlineError(null);
+    try {
+      const updated = await rematchOnlineRoom(room.id);
+      applyOnlineRoomSnapshot(updated, false);
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Gagal memulai ulang ruang.');
+    } finally {
+      setOnlineBusy(false);
+    }
+  }, [applyOnlineRoomSnapshot, startNewGame]);
+
+  const handleCopyInvite = useCallback(async () => {
+    if (!onlineRoom) return;
+    try {
+      await navigator.clipboard.writeText(buildRoomInviteUrl(onlineRoom.code));
+      setCodeCopied(true);
+      window.setTimeout(() => setCodeCopied(false), 1800);
+    } catch {
+      // Ignore clipboard failures gracefully
+    }
+  }, [onlineRoom]);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -589,6 +964,15 @@ export default function App() {
       if (key === 'm') {
         e.preventDefault();
         toggleMute();
+        return;
+      }
+
+      if (lobbyOpen) {
+        if (key === 'escape') {
+          e.preventDefault();
+          if (onlineRoom?.status === 'waiting') returnToMenu();
+          else setLobbyOpen(false);
+        }
         return;
       }
 
@@ -603,7 +987,7 @@ export default function App() {
       if (gameState === 'GAME_OVER') {
         if (key === 'enter' || key === ' ') {
           e.preventDefault();
-          startNewGame();
+          void handleRematchOnline();
         }
         return;
       }
@@ -617,39 +1001,75 @@ export default function App() {
       if (gameState === 'PLAYING' && (key === ' ' || key === 'r')) {
         e.preventDefault();
         if (!activePlayer?.isBot && !isRolling && !isAnimating) {
-          performRoll();
+          void handleRollTrigger();
         }
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activePlayer, gameState, isAnimating, isRolling, performRoll, startNewGame, toggleMute]);
+  }, [
+    activePlayer,
+    gameState,
+    handleRematchOnline,
+    handleRollTrigger,
+    isAnimating,
+    isRolling,
+    lobbyOpen,
+    onlineRoom,
+    returnToMenu,
+    startNewGame,
+    toggleMute,
+  ]);
 
   if (gameState === 'TITLE_MENU') {
     return (
-      <TitleScreen
-        mode={mode}
-        onModeChange={setMode}
-        preset={preset}
-        onPresetChange={setPreset}
-        rules={rules}
-        onRulesChange={setRules}
-        stats={stats}
-        muted={stats.muted}
-        volume={stats.volume}
-        onVolumeChange={handleVolumeChange}
-        onVolumePreview={handleVolumePreview}
-        onToggleMute={toggleMute}
-        musicEnabled={stats.musicEnabled}
-        onToggleMusic={toggleMusic}
-        onStart={startNewGame}
-      />
+      <>
+        <TitleScreen
+          mode={mode}
+          onModeChange={setMode}
+          preset={preset}
+          onPresetChange={setPreset}
+          rules={rules}
+          onRulesChange={setRules}
+          stats={stats}
+          muted={stats.muted}
+          volume={stats.volume}
+          onVolumeChange={handleVolumeChange}
+          onVolumePreview={handleVolumePreview}
+          onToggleMute={toggleMute}
+          musicEnabled={stats.musicEnabled}
+          onToggleMusic={toggleMusic}
+          onStart={startNewGame}
+          onOpenOnline={() => {
+            setInitialJoinCode('');
+            setLobbyOpen(true);
+          }}
+        />
+        {lobbyOpen && (
+          <OnlineLobbyModal
+            preset={preset}
+            rules={rules}
+            initialJoinCode={initialJoinCode}
+            waitingRoom={onlineRoom?.status === 'waiting' ? onlineRoom : null}
+            onRoomReady={handleRoomReady}
+            onCancelWaiting={returnToMenu}
+            onClose={() => setLobbyOpen(false)}
+          />
+        )}
+      </>
     );
   }
 
+  const isMyOnlineTurn = !isOnline || (mySeatIndex !== null && activePlayerIndex === mySeatIndex);
   const canHumanRoll =
-    gameState === 'PLAYING' && !activePlayer?.isBot && !isRolling && !isAnimating && !winner;
+    gameState === 'PLAYING' &&
+    !activePlayer?.isBot &&
+    isMyOnlineTurn &&
+    !isRolling &&
+    !isAnimating &&
+    !onlineBusy &&
+    !winner;
 
   return (
     <div className="relative flex min-h-screen w-full flex-col overflow-x-hidden bg-[#a9dff5] text-[#2d2316] lg:h-screen lg:overflow-hidden">
@@ -668,6 +1088,27 @@ export default function App() {
           <span className="hidden text-xs font-medium text-white/90 sm:inline whitespace-nowrap">
             {currentBoard.label}
           </span>
+          {isOnline && onlineRoom && (
+            <button
+              type="button"
+              onClick={handleCopyInvite}
+              title="Salin tautan undangan"
+              className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-white/20 px-2 py-1 text-[11px] font-bold text-white transition-colors hover:bg-white/30"
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  opponentOnline ? 'bg-[#6dff8a]' : 'bg-[#ffd166]'
+                }`}
+                aria-hidden="true"
+              />
+              <span className="font-mono tracking-wider">{onlineRoom.code}</span>
+              {codeCopied ? (
+                <Check className="h-3.5 w-3.5 text-[#ffe666]" />
+              ) : (
+                <Copy className="h-3 w-3 opacity-85" />
+              )}
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1">
@@ -707,14 +1148,16 @@ export default function App() {
               <Volume2 className="h-[18px] w-[18px]" />
             )}
           </button>
-          <button
-            type="button"
-            onClick={startNewGame}
-            aria-label="Ulangi permainan"
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
-          >
-            <RotateCcw className="h-[17px] w-[17px]" />
-          </button>
+          {!isOnline && (
+            <button
+              type="button"
+              onClick={startNewGame}
+              aria-label="Ulangi permainan"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
+            >
+              <RotateCcw className="h-[17px] w-[17px]" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setGameState('PAUSED')}
@@ -769,15 +1212,21 @@ export default function App() {
             <div className="flex items-center gap-2.5 shrink-0 lg:w-full lg:flex-col lg:gap-2.5">
               <DiceWidget
                 value={diceValue}
-                rolling={isRolling}
+                rolling={isRolling || onlineBusy}
                 canRoll={canHumanRoll}
-                onRoll={performRoll}
-                disabledReason={activePlayer.isBot ? 'Komputer sedang melangkah' : 'Sedang bergerak'}
+                onRoll={handleRollTrigger}
+                disabledReason={
+                  activePlayer.isBot
+                    ? 'Komputer sedang melangkah'
+                    : isOnline && !isMyOnlineTurn
+                      ? `Menunggu giliran ${activePlayer.name}`
+                      : 'Sedang bergerak'
+                }
               />
 
               <button
                 type="button"
-                onClick={performRoll}
+                onClick={handleRollTrigger}
                 disabled={!canHumanRoll}
                 className={`min-h-[42px] cursor-pointer whitespace-nowrap rounded-xl border-2 px-4 py-2 text-xs font-bold transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2896cc] lg:w-full lg:py-2.5 lg:text-[13px] ${
                   canHumanRoll
@@ -787,12 +1236,22 @@ export default function App() {
               >
                 {activePlayer.isBot
                   ? 'Komputer...'
-                  : isRolling
-                    ? 'Mengocok...'
-                    : isAnimating
-                      ? 'Berjalan...'
-                      : 'Lempar Dadu'}
+                  : onlineBusy
+                    ? 'Mengirim...'
+                    : isRolling
+                      ? 'Mengocok...'
+                      : isAnimating
+                        ? 'Berjalan...'
+                        : isOnline && !isMyOnlineTurn
+                          ? 'Giliran Lawan'
+                          : 'Lempar Dadu'}
               </button>
+
+              {onlineError && (
+                <div className="rounded-lg bg-[#fdeae8] px-2.5 py-1.5 text-center text-[11px] font-semibold text-[#9f2318] ring-1 ring-[#f2bdb8]">
+                  {onlineError}
+                </div>
+              )}
             </div>
           </div>
 
@@ -883,6 +1342,7 @@ export default function App() {
           onResume={() => setGameState('PLAYING')}
           onRestart={startNewGame}
           onMenu={returnToMenu}
+          isOnline={isOnline}
         />
       )}
 
@@ -891,8 +1351,9 @@ export default function App() {
           winner={winner}
           players={players}
           stats={stats}
-          onPlayAgain={startNewGame}
+          onPlayAgain={isOnline ? handleRematchOnline : startNewGame}
           onMenu={returnToMenu}
+          isOnline={isOnline}
         />
       )}
     </div>
