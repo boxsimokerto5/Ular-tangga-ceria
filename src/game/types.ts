@@ -99,6 +99,7 @@ export interface OnlineRoom {
   code: string;
   status: OnlineRoomStatus;
   preset: BoardPresetId;
+  max_players: number;
   bonus_on_six: boolean;
   exact_finish: boolean;
   active_player_index: number;
@@ -106,6 +107,7 @@ export interface OnlineRoom {
   turn_seq: number;
   last_move: OnlineMoveEvent | null;
   players: Player[];
+  player_client_ids: string[];
   winner_index: number | null;
   host_client_id: string;
   guest_client_id: string | null;

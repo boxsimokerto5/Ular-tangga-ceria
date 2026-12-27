@@ -21,6 +21,7 @@ import {
   buildRoomInviteUrl,
   fetchOnlineRoom,
   getMySeatIndex,
+  getRoomClientIds,
   normalizeRoomCode,
   rematchOnlineRoom,
   rollOnlineDice,
@@ -39,7 +40,7 @@ import type {
   SavedStats,
   VisualTokenPosition,
 } from './game/types';
-import { isSupabaseConfigured } from './lib/supabase';
+import { getOrCreateClientId, isSupabaseConfigured } from './lib/supabase';
 
 const STORAGE_KEY = 'ular_tangga_stats_v1';
 
@@ -131,9 +132,9 @@ export default function App() {
   const [winner, setWinner] = useState<Player | null>(null);
   const [statusMessage, setStatusMessage] = useState('Giliranmu — lempar dadu!');
 
-  // Online 2-player (Supabase Realtime) state
+  // Online 2-4 player (Supabase Realtime) state
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoom | null>(null);
-  const [opponentOnline, setOpponentOnline] = useState(false);
+  const [onlineClientIds, setOnlineClientIds] = useState<string[]>([]);
   const [lobbyOpen, setLobbyOpen] = useState(false);
   const [initialJoinCode, setInitialJoinCode] = useState('');
   const [onlineBusy, setOnlineBusy] = useState(false);
@@ -316,7 +317,7 @@ export default function App() {
     setActiveLinkId(null);
     setHighlightedTile(null);
     setOnlineRoom(null);
-    setOpponentOnline(false);
+    setOnlineClientIds([]);
     setOnlineBusy(false);
     setOnlineError(null);
     setLobbyOpen(false);
@@ -744,6 +745,7 @@ export default function App() {
       if (incoming.status === 'waiting') {
         lastProcessedSeqRef.current = incoming.turn_seq;
         setRoomUrlParam(incoming.code);
+        setLobbyOpen(true);
         return;
       }
 
@@ -838,7 +840,7 @@ export default function App() {
       onlineRoomCode,
       mySeatIndex,
       (updated) => applyOnlineRoomSnapshot(updated, false),
-      (present) => setOpponentOnline(present)
+      (ids) => setOnlineClientIds(ids)
     );
     return unsubscribe;
   }, [onlineRoomCode, mySeatIndex, applyOnlineRoomSnapshot]);
@@ -1052,6 +1054,7 @@ export default function App() {
             rules={rules}
             initialJoinCode={initialJoinCode}
             waitingRoom={onlineRoom?.status === 'waiting' ? onlineRoom : null}
+            onlineClientIds={onlineClientIds}
             onRoomReady={handleRoomReady}
             onCancelWaiting={returnToMenu}
             onClose={() => setLobbyOpen(false)}
@@ -1062,6 +1065,11 @@ export default function App() {
   }
 
   const isMyOnlineTurn = !isOnline || (mySeatIndex !== null && activePlayerIndex === mySeatIndex);
+  const myClientId = isOnline ? getOrCreateClientId() : '';
+  const onlineSeatClientIds = onlineRoom ? getRoomClientIds(onlineRoom) : [];
+  const connectedOnlineCount = isOnline
+    ? onlineSeatClientIds.filter((cid) => cid === myClientId || onlineClientIds.includes(cid)).length
+    : 0;
   const canHumanRoll =
     gameState === 'PLAYING' &&
     !activePlayer?.isBot &&
@@ -1097,11 +1105,14 @@ export default function App() {
             >
               <span
                 className={`h-2 w-2 rounded-full ${
-                  opponentOnline ? 'bg-[#6dff8a]' : 'bg-[#ffd166]'
+                  connectedOnlineCount >= onlineRoom.players.length ? 'bg-[#6dff8a]' : 'bg-[#ffd166]'
                 }`}
                 aria-hidden="true"
               />
               <span className="font-mono tracking-wider">{onlineRoom.code}</span>
+              <span className="hidden font-mono text-[10px] opacity-85 sm:inline">
+                {connectedOnlineCount}/{onlineRoom.players.length}
+              </span>
               {codeCopied ? (
                 <Check className="h-3.5 w-3.5 text-[#ffe666]" />
               ) : (
@@ -1261,6 +1272,10 @@ export default function App() {
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-1 lg:gap-1.5">
               {players.map((p, idx) => {
                 const isTurn = idx === activePlayerIndex;
+                const isMe = isOnline && idx === mySeatIndex;
+                const seatCid = onlineSeatClientIds[idx];
+                const isSeatOnline =
+                  isMe || (seatCid ? onlineClientIds.includes(seatCid) : false);
                 return (
                   <div
                     key={p.id}
@@ -1274,7 +1289,16 @@ export default function App() {
                       <PlayerAvatar player={p} className="h-6 w-6" />
                       <span className="truncate text-[11px] font-bold text-[#352410]">
                         {p.name}
+                        {isMe ? ' (Kamu)' : ''}
                       </span>
+                      {isOnline && (
+                        <span
+                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                            isSeatOnline ? 'bg-[#2fb344]' : 'bg-[#eab308]'
+                          }`}
+                          title={isSeatOnline ? 'Online' : 'Menghubungkan'}
+                        />
+                      )}
                     </div>
                     <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#a6610c]">
                       {p.position}

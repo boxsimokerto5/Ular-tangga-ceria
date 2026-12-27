@@ -1,34 +1,60 @@
 -- ============================================================================
--- Ular Tangga Ceria — Skema Supabase untuk Mode Online 2 Pemain (Real-time)
--- Jalankan seluruh file ini di: Supabase Dashboard -> SQL Editor -> New Query
+-- Ular Tangga Ceria — Skema Supabase Online 2–4 Pemain (Real-time)
+-- Aman dijalankan baik untuk database baru maupun pembaruan dari versi 2 pemain!
+-- Jalankan di: Supabase Dashboard -> SQL Editor -> New Query -> Run
 -- ============================================================================
 
 create extension if not exists pgcrypto;
 
--- Tabel ruangan permainan
+-- 1. Tabel ruangan permainan (kompatibel 2–4 pemain)
 create table if not exists public.rooms (
   id uuid primary key default gen_random_uuid(),
   code text unique not null,
   status text not null default 'waiting' check (status in ('waiting', 'playing', 'finished')),
   preset text not null default 'klasik' check (preset in ('klasik', 'cepat')),
+  max_players integer not null default 2 check (max_players between 2 and 4),
   bonus_on_six boolean not null default true,
   exact_finish boolean not null default true,
-  active_player_index integer not null default 0 check (active_player_index in (0, 1)),
+  active_player_index integer not null default 0 check (active_player_index between 0 and 3),
   last_dice integer not null default 1 check (last_dice between 1 and 6),
   turn_seq integer not null default 0,
   last_move jsonb,
   players jsonb not null default '[]'::jsonb,
-  winner_index integer check (winner_index in (0, 1)),
+  player_client_ids jsonb not null default '[]'::jsonb,
+  winner_index integer check (winner_index between 0 and 3),
   host_client_id text not null,
   guest_client_id text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
+-- Migrasi aman jika tabel rooms sudah ada dari versi 2 pemain sebelumnya
+alter table public.rooms
+  add column if not exists max_players integer not null default 2;
+alter table public.rooms
+  add column if not exists player_client_ids jsonb not null default '[]'::jsonb;
+
+-- Perbarui constraint agar active_player_index, winner_index & max_players mendukung 0..3 / 2..4
+alter table public.rooms drop constraint if exists rooms_active_player_index_check;
+alter table public.rooms add constraint rooms_active_player_index_check check (active_player_index between 0 and 3);
+
+alter table public.rooms drop constraint if exists rooms_winner_index_check;
+alter table public.rooms add constraint rooms_winner_index_check check (winner_index between 0 and 3);
+
+alter table public.rooms drop constraint if exists rooms_max_players_check;
+alter table public.rooms add constraint rooms_max_players_check check (max_players between 2 and 4);
+
+-- Backfill data lama bila player_client_ids masih kosong
+update public.rooms
+set player_client_ids = case
+  when guest_client_id is not null then jsonb_build_array(host_client_id, guest_client_id)
+  else jsonb_build_array(host_client_id)
+end
+where jsonb_array_length(player_client_ids) = 0;
+
 create index if not exists rooms_code_idx on public.rooms (code);
 
--- Aktifkan RLS: hanya SELECT diizinkan langsung (untuk Realtime),
--- semua perubahan state wajib melalui fungsi RPC yang tervalidasi.
+-- Aktifkan RLS: hanya SELECT langsung (untuk Realtime), mutasi wajib lewat RPC
 alter table public.rooms enable row level security;
 
 drop policy if exists "rooms_select_public" on public.rooms;
@@ -52,7 +78,7 @@ begin
   end if;
 end $$;
 
--- Helper internal: daftar tangga & ular per preset (sinkron dengan src/game/boardConfig.ts)
+-- 2. Helper: daftar tangga & ular per preset (sinkron dengan src/game/boardConfig.ts)
 create or replace function public._ular_tangga_links(p_preset text)
 returns jsonb
 language sql
@@ -96,7 +122,37 @@ as $$
   end;
 $$;
 
--- Helper internal: generate kode ruang 6 karakter yang mudah dibaca (tanpa 0/O/1/I)
+-- Helper: template warna & bentuk pion untuk kursi 0..3
+create or replace function public._ular_tangga_player_obj(p_seat integer, p_name text)
+returns jsonb
+language sql
+immutable
+as $$
+  select case p_seat
+    when 0 then jsonb_build_object(
+      'id', 0, 'name', p_name, 'isBot', false,
+      'color', '#c83e2b', 'accentColor', '#f6d4cc', 'darkColor', '#7a2015', 'shape', 'diamond',
+      'position', 1, 'rolls', 0, 'laddersClimbed', 0, 'snakesHit', 0, 'sixesRolled', 0
+    )
+    when 1 then jsonb_build_object(
+      'id', 1, 'name', p_name, 'isBot', false,
+      'color', '#1d6fa5', 'accentColor', '#cfe6f7', 'darkColor', '#0e3f61', 'shape', 'triangle',
+      'position', 1, 'rolls', 0, 'laddersClimbed', 0, 'snakesHit', 0, 'sixesRolled', 0
+    )
+    when 2 then jsonb_build_object(
+      'id', 2, 'name', p_name, 'isBot', false,
+      'color', '#d49a1a', 'accentColor', '#faeac0', 'darkColor', '#7c5607', 'shape', 'circle',
+      'position', 1, 'rolls', 0, 'laddersClimbed', 0, 'snakesHit', 0, 'sixesRolled', 0
+    )
+    else jsonb_build_object(
+      'id', 3, 'name', p_name, 'isBot', false,
+      'color', '#73429c', 'accentColor', '#e4d6f0', 'darkColor', '#432061', 'shape', 'hexagon',
+      'position', 1, 'rolls', 0, 'laddersClimbed', 0, 'snakesHit', 0, 'sixesRolled', 0
+    )
+  end;
+$$;
+
+-- Helper: kode ruang 6 karakter mudah dibaca (tanpa 0/O/1/I)
 create or replace function public._generate_room_code()
 returns text
 language plpgsql
@@ -113,13 +169,30 @@ begin
 end;
 $$;
 
--- 1. Buat ruang baru (host = seat 0)
+-- Helper: cari indeks kursi (0..3) berdasarkan client_id
+create or replace function public._find_seat_index(p_ids jsonb, p_client_id text)
+returns integer
+language sql
+immutable
+as $$
+  select (idx - 1)::int
+  from jsonb_array_elements_text(coalesce(p_ids, '[]'::jsonb)) with ordinality as t(val, idx)
+  where val = trim(p_client_id)
+  limit 1;
+$$;
+
+-- Hapus overload lama agar tidak bentrok di Supabase RPC
+drop function if exists public.create_room(text, text, text, boolean, boolean);
+drop function if exists public.create_room(text, text, text, boolean, boolean, integer);
+
+-- 3. Buat ruang baru (host = kursi 0, pilih 2–4 pemain)
 create or replace function public.create_room(
   p_host_name text,
   p_client_id text,
   p_preset text default 'klasik',
   p_bonus_on_six boolean default true,
-  p_exact_finish boolean default true
+  p_exact_finish boolean default true,
+  p_max_players integer default 2
 )
 returns public.rooms
 language plpgsql
@@ -131,9 +204,11 @@ declare
   v_attempts int := 0;
   v_name text := coalesce(nullif(left(trim(p_host_name), 18), ''), 'Pemain 1');
   v_preset text := case when p_preset = 'cepat' then 'cepat' else 'klasik' end;
+  v_max int := least(4, greatest(2, coalesce(p_max_players, 2)));
+  v_cid text := trim(coalesce(p_client_id, ''));
   v_room public.rooms;
 begin
-  if p_client_id is null or length(trim(p_client_id)) < 4 then
+  if length(v_cid) < 4 then
     raise exception 'Client ID tidak valid';
   end if;
 
@@ -144,37 +219,18 @@ begin
   end loop;
 
   insert into public.rooms (
-    code, status, preset, bonus_on_six, exact_finish,
+    code, status, preset, max_players, bonus_on_six, exact_finish,
     active_player_index, last_dice, turn_seq, last_move,
-    players, host_client_id
+    players, player_client_ids, host_client_id
   )
   values (
-    v_code,
-    'waiting',
-    v_preset,
+    v_code, 'waiting', v_preset, v_max,
     coalesce(p_bonus_on_six, true),
     coalesce(p_exact_finish, true),
-    0,
-    1,
-    0,
-    null,
-    jsonb_build_array(
-      jsonb_build_object(
-        'id', 0,
-        'name', v_name,
-        'isBot', false,
-        'color', '#c83e2b',
-        'accentColor', '#f6d4cc',
-        'darkColor', '#7a2015',
-        'shape', 'diamond',
-        'position', 1,
-        'rolls', 0,
-        'laddersClimbed', 0,
-        'snakesHit', 0,
-        'sixesRolled', 0
-      )
-    ),
-    trim(p_client_id)
+    0, 1, 0, null,
+    jsonb_build_array(public._ular_tangga_player_obj(0, v_name)),
+    jsonb_build_array(v_cid),
+    v_cid
   )
   returning * into v_room;
 
@@ -182,7 +238,7 @@ begin
 end;
 $$;
 
--- 2. Gabung ke ruang yang sudah ada (guest = seat 1, atau reconnect jika sudah ada)
+-- 4. Gabung ke ruang (otomatis mulai jika ruang sudah penuh)
 create or replace function public.join_room(
   p_code text,
   p_guest_name text,
@@ -196,52 +252,93 @@ as $$
 declare
   v_room public.rooms;
   v_code text := upper(trim(coalesce(p_code, '')));
-  v_name text := coalesce(nullif(left(trim(p_guest_name), 18), ''), 'Pemain 2');
+  v_cid text := trim(coalesce(p_client_id, ''));
+  v_existing_seat int;
+  v_seat int;
+  v_name text;
   v_players jsonb;
+  v_ids jsonb;
+  v_new_status text;
 begin
-  if p_client_id is null or length(trim(p_client_id)) < 4 then
+  if length(v_cid) < 4 then
     raise exception 'Client ID tidak valid';
   end if;
 
-  select * into v_room
-  from public.rooms
-  where code = v_code
-  for update;
+  select * into v_room from public.rooms where code = v_code for update;
 
   if not found then
     raise exception 'Ruang tidak ditemukan';
   end if;
 
-  -- Jika client ini sudah terdaftar sebagai host atau guest, langsung kembalikan (reconnect)
-  if v_room.host_client_id = trim(p_client_id) or v_room.guest_client_id = trim(p_client_id) then
+  -- Reconnect otomatis jika client sudah menempati salah satu kursi
+  v_existing_seat := public._find_seat_index(v_room.player_client_ids, v_cid);
+  if v_existing_seat is not null or v_room.host_client_id = v_cid or v_room.guest_client_id = v_cid then
     return v_room;
   end if;
 
-  if v_room.guest_client_id is not null or v_room.status <> 'waiting' then
+  if v_room.status <> 'waiting' then
+    raise exception 'Permainan sudah dimulai atau selesai';
+  end if;
+
+  v_seat := jsonb_array_length(v_room.players);
+  if v_seat >= v_room.max_players then
     raise exception 'Ruang sudah penuh';
   end if;
 
-  v_players := v_room.players || jsonb_build_array(
-    jsonb_build_object(
-      'id', 1,
-      'name', v_name,
-      'isBot', false,
-      'color', '#1d6fa5',
-      'accentColor', '#cfe6f7',
-      'darkColor', '#0e3f61',
-      'shape', 'triangle',
-      'position', 1,
-      'rolls', 0,
-      'laddersClimbed', 0,
-      'snakesHit', 0,
-      'sixesRolled', 0
-    )
-  );
+  v_name := coalesce(nullif(left(trim(p_guest_name), 18), ''), 'Pemain ' || (v_seat + 1));
+  v_players := v_room.players || jsonb_build_array(public._ular_tangga_player_obj(v_seat, v_name));
+  v_ids := v_room.player_client_ids || jsonb_build_array(v_cid);
+  v_new_status := case when jsonb_array_length(v_players) >= v_room.max_players then 'playing' else 'waiting' end;
 
   update public.rooms
   set
-    guest_client_id = trim(p_client_id),
+    guest_client_id = case when v_seat = 1 then v_cid else guest_client_id end,
     players = v_players,
+    player_client_ids = v_ids,
+    status = v_new_status,
+    active_player_index = 0,
+    updated_at = now()
+  where id = v_room.id
+  returning * into v_room;
+
+  return v_room;
+end;
+$$;
+
+-- 5. Host bisa memulai lebih awal jika minimal 2 pemain sudah masuk
+create or replace function public.start_online_room(
+  p_room_id uuid,
+  p_client_id text
+)
+returns public.rooms
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_room public.rooms;
+  v_cid text := trim(coalesce(p_client_id, ''));
+begin
+  select * into v_room from public.rooms where id = p_room_id for update;
+
+  if not found then
+    raise exception 'Ruang tidak ditemukan';
+  end if;
+
+  if v_room.host_client_id <> v_cid then
+    raise exception 'Hanya pembuat ruang yang dapat memulai lebih awal';
+  end if;
+
+  if v_room.status <> 'waiting' then
+    return v_room;
+  end if;
+
+  if jsonb_array_length(v_room.players) < 2 then
+    raise exception 'Minimal 2 pemain untuk mulai';
+  end if;
+
+  update public.rooms
+  set
     status = 'playing',
     active_player_index = 0,
     updated_at = now()
@@ -252,7 +349,7 @@ begin
 end;
 $$;
 
--- 3. Lempar dadu otoritatif di server (anti-cheat & sinkron otomatis)
+-- 6. Lempar dadu otoritatif di server (mendukung 2–4 pemain secara berurutan)
 create or replace function public.roll_online_dice(
   p_room_id uuid,
   p_client_id text,
@@ -265,6 +362,8 @@ set search_path = public
 as $$
 declare
   v_room public.rooms;
+  v_cid text := trim(coalesce(p_client_id, ''));
+  v_player_count int;
   v_seat int;
   v_dice int;
   v_player jsonb;
@@ -287,10 +386,7 @@ declare
   v_move jsonb;
   v_players jsonb;
 begin
-  select * into v_room
-  from public.rooms
-  where id = p_room_id
-  for update;
+  select * into v_room from public.rooms where id = p_room_id for update;
 
   if not found then
     raise exception 'Ruang tidak ditemukan';
@@ -301,16 +397,19 @@ begin
   end if;
 
   if v_room.turn_seq <> p_expected_seq then
-    -- Idempotent: kembalikan state terbaru jika request duplikat
     return v_room;
   end if;
 
-  if v_room.host_client_id = trim(p_client_id) then
-    v_seat := 0;
-  elsif v_room.guest_client_id = trim(p_client_id) then
-    v_seat := 1;
-  else
-    raise exception 'Kamu bukan pemain di ruang ini';
+  v_player_count := jsonb_array_length(v_room.players);
+  v_seat := public._find_seat_index(v_room.player_client_ids, v_cid);
+  if v_seat is null then
+    if v_room.host_client_id = v_cid then
+      v_seat := 0;
+    elsif v_room.guest_client_id = v_cid then
+      v_seat := 1;
+    else
+      raise exception 'Kamu bukan pemain di ruang ini';
+    end if;
   end if;
 
   if v_room.active_player_index <> v_seat then
@@ -371,7 +470,7 @@ begin
       v_is_bonus_six := true;
       v_next_active := v_seat;
     else
-      v_next_active := case when v_seat = 0 then 1 else 0 end;
+      v_next_active := (v_seat + 1) % v_player_count;
     end if;
   end if;
 
@@ -408,7 +507,7 @@ begin
 end;
 $$;
 
--- 4. Main ulang (reset posisi ke 1 untuk kedua pemain)
+-- 7. Main ulang bersama (reset semua 2–4 pemain ke kotak 1)
 create or replace function public.rematch_room(
   p_room_id uuid,
   p_client_id text
@@ -420,23 +519,25 @@ set search_path = public
 as $$
 declare
   v_room public.rooms;
+  v_cid text := trim(coalesce(p_client_id, ''));
+  v_player_count int;
   v_reset_players jsonb;
 begin
-  select * into v_room
-  from public.rooms
-  where id = p_room_id
-  for update;
+  select * into v_room from public.rooms where id = p_room_id for update;
 
   if not found then
     raise exception 'Ruang tidak ditemukan';
   end if;
 
-  if v_room.host_client_id <> trim(p_client_id) and v_room.guest_client_id <> trim(p_client_id) then
+  if public._find_seat_index(v_room.player_client_ids, v_cid) is null
+     and v_room.host_client_id <> v_cid
+     and v_room.guest_client_id <> v_cid then
     raise exception 'Kamu bukan pemain di ruang ini';
   end if;
 
-  if jsonb_array_length(v_room.players) < 2 then
-    raise exception 'Menunggu pemain kedua';
+  v_player_count := jsonb_array_length(v_room.players);
+  if v_player_count < 2 then
+    raise exception 'Menunggu pemain lain bergabung';
   end if;
 
   select jsonb_agg(
@@ -462,7 +563,7 @@ begin
   set
     players = v_reset_players,
     status = 'playing',
-    active_player_index = case when v_room.winner_index = 0 then 1 else 0 end,
+    active_player_index = (coalesce(v_room.winner_index, 0) + 1) % v_player_count,
     last_dice = 1,
     turn_seq = v_room.turn_seq + 1,
     last_move = null,
@@ -475,8 +576,8 @@ begin
 end;
 $$;
 
--- Izinkan eksekusi RPC untuk role anon dan authenticated
-grant execute on function public.create_room(text, text, text, boolean, boolean) to anon, authenticated;
+grant execute on function public.create_room(text, text, text, boolean, boolean, integer) to anon, authenticated;
 grant execute on function public.join_room(text, text, text) to anon, authenticated;
+grant execute on function public.start_online_room(uuid, text) to anon, authenticated;
 grant execute on function public.roll_online_dice(uuid, text, integer) to anon, authenticated;
 grant execute on function public.rematch_room(uuid, text) to anon, authenticated;

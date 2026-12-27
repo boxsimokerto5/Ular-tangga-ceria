@@ -31,10 +31,21 @@ export function buildRoomInviteUrl(code: string): string {
   }
 }
 
+export function getRoomClientIds(room: OnlineRoom): string[] {
+  if (Array.isArray(room.player_client_ids) && room.player_client_ids.length > 0) {
+    return room.player_client_ids;
+  }
+  const fallback: string[] = [];
+  if (room.host_client_id) fallback.push(room.host_client_id);
+  if (room.guest_client_id) fallback.push(room.guest_client_id);
+  return fallback;
+}
+
 export async function createOnlineRoom(
   hostName: string,
   preset: BoardPresetId,
-  rules: GameRules
+  rules: GameRules,
+  maxPlayers: 2 | 3 | 4 = 2
 ): Promise<OnlineRoom> {
   const client = requireSupabase();
   const clientId = getOrCreateClientId();
@@ -45,6 +56,7 @@ export async function createOnlineRoom(
     p_preset: preset,
     p_bonus_on_six: rules.bonusOnSix,
     p_exact_finish: rules.exactFinish,
+    p_max_players: maxPlayers,
   });
 
   if (error || !data) {
@@ -63,12 +75,27 @@ export async function joinOnlineRoom(code: string, guestName: string): Promise<O
 
   const { data, error } = await client.rpc('join_room', {
     p_code: cleanCode,
-    p_guest_name: guestName.trim() || 'Pemain 2',
+    p_guest_name: guestName.trim() || 'Pemain',
     p_client_id: clientId,
   });
 
   if (error || !data) {
     throw normalizeError(error, 'Gagal bergabung ke ruang.');
+  }
+  return data as OnlineRoom;
+}
+
+export async function startOnlineRoom(roomId: string): Promise<OnlineRoom> {
+  const client = requireSupabase();
+  const clientId = getOrCreateClientId();
+
+  const { data, error } = await client.rpc('start_online_room', {
+    p_room_id: roomId,
+    p_client_id: clientId,
+  });
+
+  if (error || !data) {
+    throw normalizeError(error, 'Gagal memulai permainan.');
   }
   return data as OnlineRoom;
 }
@@ -121,8 +148,11 @@ export async function rematchOnlineRoom(roomId: string): Promise<OnlineRoom> {
   return data as OnlineRoom;
 }
 
-export function getMySeatIndex(room: OnlineRoom): 0 | 1 | null {
+export function getMySeatIndex(room: OnlineRoom): number | null {
   const clientId = getOrCreateClientId();
+  const ids = getRoomClientIds(room);
+  const idx = ids.indexOf(clientId);
+  if (idx >= 0) return idx;
   if (room.host_client_id === clientId) return 0;
   if (room.guest_client_id === clientId) return 1;
   return null;
@@ -130,9 +160,9 @@ export function getMySeatIndex(room: OnlineRoom): 0 | 1 | null {
 
 export function subscribeToRoom(
   roomCode: string,
-  mySeat: 0 | 1 | null,
+  mySeat: number | null,
   onRoomUpdate: (room: OnlineRoom) => void,
-  onPresenceChange: (opponentOnline: boolean) => void
+  onPresenceChange: (onlineClientIds: string[]) => void
 ): () => void {
   const client = supabase;
   if (!client) return () => {};
@@ -163,9 +193,7 @@ export function subscribeToRoom(
     )
     .on('presence', { event: 'sync' }, () => {
       const state = channel.presenceState();
-      const ids = Object.keys(state);
-      const otherPresent = ids.some((id) => id !== myClientId);
-      onPresenceChange(otherPresent);
+      onPresenceChange(Object.keys(state));
     })
     .subscribe(async (status) => {
       if (status === 'SUBSCRIBED') {

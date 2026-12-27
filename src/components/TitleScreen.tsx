@@ -285,7 +285,7 @@ export function TitleScreen({
                 className="flex min-h-[52px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-xl border-[3px] border-[#1f2124] bg-[#32a4de] px-5 py-3 text-sm font-bold text-white shadow-[0_5px_0_#1f2124] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#46b3eb] active:translate-y-0.5 active:shadow-[0_2px_0_#1f2124] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#32a4de]"
               >
                 <Globe className="h-4 w-4 shrink-0" />
-                <span>Online 2P</span>
+                <span>Online 2–4P</span>
               </button>
             </div>
           </div>
