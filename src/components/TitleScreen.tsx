@@ -3,6 +3,7 @@ import { BOARD_PRESETS, DEFAULT_MODE_LABELS } from '../game/boardConfig';
 import type { BoardPresetId, GameMode, GameRules, SavedStats } from '../game/types';
 import { CheerfulBackdrop } from './CheerfulBackdrop';
 import { TitlePreviewBoard } from './TitlePreviewBoard';
+import { VolumeSlider } from './VolumeControl';
 
 interface TitleScreenProps {
   mode: GameMode;
@@ -13,6 +14,9 @@ interface TitleScreenProps {
   onRulesChange: (rules: GameRules) => void;
   stats: SavedStats;
   muted: boolean;
+  volume: number;
+  onVolumeChange: (volume: number) => void;
+  onVolumePreview: () => void;
   onToggleMute: () => void;
   musicEnabled: boolean;
   onToggleMusic: () => void;
@@ -45,6 +49,9 @@ export function TitleScreen({
   onRulesChange,
   stats,
   muted,
+  volume,
+  onVolumeChange,
+  onVolumePreview,
   onToggleMute,
   musicEnabled,
   onToggleMusic,
@@ -67,13 +74,24 @@ export function TitleScreen({
 
       {/* Music & Sound toggles */}
       <div className="fixed top-5 right-4 z-30 flex items-center gap-2">
+        <div className="hidden h-11 items-center rounded-xl border-2 border-[#1f2124] bg-white px-2.5 shadow-[0_3px_0_#1f2124] sm:flex">
+          <VolumeSlider
+            volume={volume}
+            muted={muted}
+            onVolumeChange={onVolumeChange}
+            onPreview={onVolumePreview}
+            onToggleMute={onToggleMute}
+            variant="light"
+            className="w-36"
+          />
+        </div>
         <button
           type="button"
           onClick={onToggleMusic}
-          aria-label={musicEnabled && !muted ? 'Matikan musik latar' : 'Nyalakan musik latar'}
-          title={musicEnabled && !muted ? 'Matikan musik' : 'Nyalakan musik'}
+          aria-label={musicEnabled && !muted && volume > 0 ? 'Matikan musik latar' : 'Nyalakan musik latar'}
+          title={musicEnabled && !muted && volume > 0 ? 'Matikan musik' : 'Nyalakan musik'}
           className={`flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border-2 border-[#1f2124] shadow-[0_3px_0_#1f2124] transition-transform hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#32a4de] ${
-            musicEnabled && !muted
+            musicEnabled && !muted && volume > 0
               ? 'bg-[#f8e14b] text-[#1f2124]'
               : 'bg-white text-[#7b7365]'
           }`}
@@ -83,11 +101,11 @@ export function TitleScreen({
         <button
           type="button"
           onClick={onToggleMute}
-          aria-label={muted ? 'Nyalakan semua suara' : 'Matikan semua suara'}
-          title={muted ? 'Nyalakan suara' : 'Matikan suara'}
-          className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border-2 border-[#1f2124] bg-white text-[#1f2124] shadow-[0_3px_0_#1f2124] transition-transform hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#32a4de]"
+          aria-label={muted || volume === 0 ? 'Nyalakan semua suara' : 'Matikan semua suara'}
+          title={muted || volume === 0 ? 'Nyalakan suara' : 'Matikan suara'}
+          className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border-2 border-[#1f2124] bg-white text-[#1f2124] shadow-[0_3px_0_#1f2124] transition-transform hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#32a4de] sm:hidden"
         >
-          {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+          {muted || volume === 0 ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
         </button>
       </div>
 

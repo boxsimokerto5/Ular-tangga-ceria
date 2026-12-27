@@ -1,6 +1,9 @@
 /**
  * Procedural Web Audio synthesizer for tactile Ular Tangga sound effects
  * and a cheerful, bouncy marimba/pizzicato background music loop.
+ *
+ * Routed through a master gain bus + gentle dynamics compressor so audio
+ * sounds full, loud, and crisp without clipping or distortion.
  */
 
 // Frequencies (Hz) in C major for a bright, joyful tabletop melody
@@ -64,12 +67,19 @@ const CHORD_VOICINGS: number[][] = [
   [NOTE.B3, NOTE.D4, NOTE.G4], // G
 ];
 
+export const DEFAULT_VOLUME = 0.85;
+// Boost ceiling at 100% slider; kept clean by the master DynamicsCompressor
+const MASTER_HEADROOM_BOOST = 1.25;
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private volume = DEFAULT_VOLUME;
   private musicEnabled = true;
   private musicPlaying = false;
   private musicPaused = false;
+  private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private musicGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private stepTimer: number | null = null;
@@ -80,11 +90,23 @@ class SoundEngine {
 
   setMuted(muted: boolean) {
     this.muted = muted;
+    this.updateMasterVolume();
     this.updateMusicVolume();
   }
 
   isMuted(): boolean {
     return this.muted;
+  }
+
+  setVolume(volume: number) {
+    const clamped = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : DEFAULT_VOLUME;
+    this.volume = clamped;
+    this.updateMasterVolume();
+    this.updateMusicVolume();
+  }
+
+  getVolume(): number {
+    return this.volume;
   }
 
   setMusicEnabled(enabled: boolean) {
@@ -112,7 +134,9 @@ class SoundEngine {
     this.musicPlaying = true;
     const ctx = this.ensureContext();
     if (!ctx) return;
+    this.ensureMasterBus(ctx);
     this.ensureMusicGain(ctx);
+    this.updateMasterVolume();
     this.updateMusicVolume();
     this.scheduleLoop();
   }
@@ -141,11 +165,33 @@ class SoundEngine {
     return this.ctx;
   }
 
+  private ensureMasterBus(ctx: AudioContext): GainNode {
+    if (!this.masterGain || !this.compressor) {
+      this.masterGain = ctx.createGain();
+      this.compressor = ctx.createDynamicsCompressor();
+
+      // Transparent soft limiter so loud chords + SFX stay crisp and never clip
+      this.compressor.threshold.setValueAtTime(-10, ctx.currentTime);
+      this.compressor.knee.setValueAtTime(18, ctx.currentTime);
+      this.compressor.ratio.setValueAtTime(6, ctx.currentTime);
+      this.compressor.attack.setValueAtTime(0.004, ctx.currentTime);
+      this.compressor.release.setValueAtTime(0.14, ctx.currentTime);
+
+      const initialGain = this.muted || this.volume <= 0 ? 0.0001 : this.volume * MASTER_HEADROOM_BOOST;
+      this.masterGain.gain.setValueAtTime(initialGain, ctx.currentTime);
+
+      this.masterGain.connect(this.compressor);
+      this.compressor.connect(ctx.destination);
+    }
+    return this.masterGain;
+  }
+
   private ensureMusicGain(ctx: AudioContext): GainNode {
     if (!this.musicGain) {
+      const master = this.ensureMasterBus(ctx);
       this.musicGain = ctx.createGain();
       this.musicGain.gain.setValueAtTime(0.0001, ctx.currentTime);
-      this.musicGain.connect(ctx.destination);
+      this.musicGain.connect(master);
     }
     return this.musicGain;
   }
@@ -163,15 +209,28 @@ class SoundEngine {
     return this.noiseBuffer;
   }
 
+  private updateMasterVolume() {
+    if (!this.ctx || !this.masterGain) return;
+    const target = this.muted || this.volume <= 0 ? 0.0001 : this.volume * MASTER_HEADROOM_BOOST;
+    const now = this.ctx.currentTime;
+    try {
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now);
+      this.masterGain.gain.linearRampToValueAtTime(target, now + 0.045);
+    } catch {
+      this.masterGain.gain.value = target;
+    }
+  }
+
   private updateMusicVolume() {
     if (!this.ctx || !this.musicGain) return;
-    const active = this.musicPlaying && this.musicEnabled && !this.muted;
-    const target = !active ? 0.0001 : this.musicPaused ? 0.28 : 0.88;
+    const active = this.musicPlaying && this.musicEnabled && !this.muted && this.volume > 0;
+    const target = !active ? 0.0001 : this.musicPaused ? 0.22 : 0.78;
     const now = this.ctx.currentTime;
     try {
       this.musicGain.gain.cancelScheduledValues(now);
       this.musicGain.gain.setValueAtTime(Math.max(0.0001, this.musicGain.gain.value), now);
-      this.musicGain.gain.linearRampToValueAtTime(target, now + 0.18);
+      this.musicGain.gain.linearRampToValueAtTime(target, now + 0.16);
     } catch {
       this.musicGain.gain.value = target;
     }
@@ -183,7 +242,13 @@ class SoundEngine {
       this.stepTimer = null;
       if (!this.musicPlaying) return;
 
-      if (this.musicEnabled && !this.muted && this.ctx && this.ctx.state === 'running') {
+      if (
+        this.musicEnabled &&
+        !this.muted &&
+        this.volume > 0 &&
+        this.ctx &&
+        this.ctx.state === 'running'
+      ) {
         this.playMusicStep(this.currentStep);
       }
 
@@ -201,7 +266,7 @@ class SoundEngine {
     const bar = Math.floor(step / 8);
     const beatInBar = step % 8;
 
-    // 1. Playful marimba/xylophone melody note
+    // 1. Playful marimba/xylophone melody note (bright & clear on all speakers)
     const melFreq = MELODY_STEPS[step];
     if (melFreq > 0) {
       const osc = ctx.createOscillator();
@@ -213,10 +278,10 @@ class SoundEngine {
       harm.frequency.setValueAtTime(melFreq * 2, now);
 
       const harmGain = ctx.createGain();
-      harmGain.gain.setValueAtTime(0.16, now);
+      harmGain.gain.setValueAtTime(0.2, now);
 
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.042, now + 0.01);
+      gain.gain.linearRampToValueAtTime(0.135, now + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
 
       osc.connect(gain);
@@ -230,20 +295,34 @@ class SoundEngine {
       harm.stop(now + 0.26);
     }
 
-    // 2. Warm pizzicato bass pluck on beats 1 and 3 (steps 0 and 4)
+    // 2. Warm pizzicato bass pluck + subtle upper harmonic for small laptop/phone speakers
     if (beatInBar === 0 || beatInBar === 4) {
-      const bassFreq = beatInBar === 0 ? BASS_NOTES[bar] : BASS_NOTES[bar] * 1.498; // root / fifth bounce
+      const bassFreq = beatInBar === 0 ? BASS_NOTES[bar] : BASS_NOTES[bar] * 1.498;
       const osc = ctx.createOscillator();
+      const upper = ctx.createOscillator();
+      const upperGain = ctx.createGain();
       const gain = ctx.createGain();
+
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(bassFreq, now);
+
+      upper.type = 'sine';
+      upper.frequency.setValueAtTime(bassFreq * 2, now);
+      upperGain.gain.setValueAtTime(0.24, now);
+
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(beatInBar === 0 ? 0.055 : 0.036, now + 0.012);
+      gain.gain.linearRampToValueAtTime(beatInBar === 0 ? 0.165 : 0.11, now + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+
       osc.connect(gain);
+      upper.connect(upperGain);
+      upperGain.connect(gain);
       gain.connect(bus);
+
       osc.start(now);
+      upper.start(now);
       osc.stop(now + 0.25);
+      upper.stop(now + 0.25);
     }
 
     // 3. Light upbeat acoustic chord shimmer (steps 2 and 6)
@@ -255,7 +334,7 @@ class SoundEngine {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(f, now);
         gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.linearRampToValueAtTime(0.014, now + 0.01);
+        gain.gain.linearRampToValueAtTime(0.042, now + 0.01);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
         osc.connect(gain);
         gain.connect(bus);
@@ -264,16 +343,16 @@ class SoundEngine {
       });
     }
 
-    // 4. Tiny soft shaker brush on off-beats for playful bounce
+    // 4. Crisp soft shaker brush on off-beats for playful bounce
     if (beatInBar === 2 || beatInBar === 6) {
       const src = ctx.createBufferSource();
       src.buffer = this.ensureNoiseBuffer(ctx);
       const filter = ctx.createBiquadFilter();
       filter.type = 'highpass';
-      filter.frequency.setValueAtTime(5200, now);
+      filter.frequency.setValueAtTime(4800, now);
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.011, now + 0.006);
+      gain.gain.linearRampToValueAtTime(0.032, now + 0.006);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
       src.connect(filter);
       filter.connect(gain);
@@ -286,13 +365,14 @@ class SoundEngine {
     freq: number,
     duration: number,
     type: OscillatorType = 'triangle',
-    gainPeak = 0.09,
+    gainPeak = 0.26,
     delay = 0,
     endFreq?: number
   ) {
-    if (this.muted) return;
+    if (this.muted || this.volume <= 0) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
+    const master = this.ensureMasterBus(ctx);
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -305,55 +385,59 @@ class SoundEngine {
     gain.gain.linearRampToValueAtTime(gainPeak, now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(master);
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }
 
+  playVolumePreview() {
+    this.tone(523.25, 0.09, 'triangle', 0.22, 0, 620);
+  }
+
   playDiceTick() {
     const pitch = 280 + Math.random() * 140;
-    this.tone(pitch, 0.045, 'square', 0.028, 0, pitch * 0.6);
+    this.tone(pitch, 0.045, 'square', 0.09, 0, pitch * 0.6);
   }
 
   playDiceLand() {
-    this.tone(220, 0.09, 'triangle', 0.11, 0, 110);
-    this.tone(540, 0.06, 'sine', 0.04, 0.015, 320);
+    this.tone(220, 0.095, 'triangle', 0.34, 0, 108);
+    this.tone(540, 0.065, 'sine', 0.14, 0.015, 320);
   }
 
   playStepHop(stepIndex = 0) {
     const base = 320 + (stepIndex % 6) * 28;
-    this.tone(base, 0.085, 'triangle', 0.09, 0, base * 1.18);
+    this.tone(base, 0.088, 'triangle', 0.27, 0, base * 1.18);
   }
 
   playLadderClimb() {
     const notes = [330, 392, 440, 523.25, 659.25];
     notes.forEach((n, idx) => {
-      this.tone(n, 0.18, 'triangle', 0.085, idx * 0.085, n * 1.015);
-      this.tone(n * 2, 0.12, 'sine', 0.025, idx * 0.085);
+      this.tone(n, 0.19, 'triangle', 0.25, idx * 0.085, n * 1.015);
+      this.tone(n * 2, 0.12, 'sine', 0.085, idx * 0.085);
     });
   }
 
   playSnakeSlide() {
-    this.tone(520, 0.56, 'sawtooth', 0.045, 0, 125);
-    this.tone(390, 0.52, 'triangle', 0.075, 0.04, 98);
-    this.tone(180, 0.22, 'sine', 0.07, 0.5, 92);
+    this.tone(520, 0.56, 'sawtooth', 0.13, 0, 125);
+    this.tone(390, 0.52, 'triangle', 0.23, 0.04, 98);
+    this.tone(180, 0.24, 'sine', 0.22, 0.5, 92);
   }
 
   playBounce() {
-    this.tone(310, 0.11, 'sine', 0.08, 0, 190);
-    this.tone(220, 0.12, 'triangle', 0.065, 0.09, 280);
+    this.tone(310, 0.11, 'sine', 0.25, 0, 190);
+    this.tone(220, 0.12, 'triangle', 0.21, 0.09, 280);
   }
 
   playBonusSix() {
-    this.tone(523.25, 0.16, 'triangle', 0.09, 0);
-    this.tone(659.25, 0.22, 'triangle', 0.09, 0.09);
+    this.tone(523.25, 0.17, 'triangle', 0.27, 0);
+    this.tone(659.25, 0.23, 'triangle', 0.27, 0.09);
   }
 
   playVictory() {
     const chord = [392, 493.88, 587.33, 783.99, 987.77];
     chord.forEach((n, i) => {
-      this.tone(n, 0.48, 'triangle', 0.095, i * 0.1);
-      this.tone(n * 1.5, 0.35, 'sine', 0.025, i * 0.1 + 0.04);
+      this.tone(n, 0.5, 'triangle', 0.28, i * 0.1);
+      this.tone(n * 1.5, 0.36, 'sine', 0.085, i * 0.1 + 0.04);
     });
   }
 }

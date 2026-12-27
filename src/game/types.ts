@@ -73,4 +73,5 @@ export interface SavedStats {
   totalSnakes: number;
   muted: boolean;
   musicEnabled: boolean;
+  volume: number;
 }

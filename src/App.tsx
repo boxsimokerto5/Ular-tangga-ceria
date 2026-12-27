@@ -6,7 +6,8 @@ import { DiceWidget } from './components/DiceWidget';
 import { PauseModal, VictoryModal } from './components/Modals';
 import { TitleScreen } from './components/TitleScreen';
 import { PlayerAvatar } from './components/TokenMark';
-import { sound } from './game/audio';
+import { VolumeSlider } from './components/VolumeControl';
+import { DEFAULT_VOLUME, sound } from './game/audio';
 import {
   BOARD_PRESETS,
   TOTAL_TILES,
@@ -37,6 +38,7 @@ const DEFAULT_STATS: SavedStats = {
   totalSnakes: 0,
   muted: false,
   musicEnabled: true,
+  volume: DEFAULT_VOLUME,
 };
 
 function loadStats(): SavedStats {
@@ -44,6 +46,9 @@ function loadStats(): SavedStats {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_STATS;
     const parsed = JSON.parse(raw) as Partial<SavedStats>;
+    const rawVolume = typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
+      ? Math.min(1, Math.max(0, parsed.volume))
+      : DEFAULT_VOLUME;
     return {
       gamesPlayed: Number(parsed.gamesPlayed) || 0,
       gamesWonByHuman: Number(parsed.gamesWonByHuman) || 0,
@@ -52,6 +57,7 @@ function loadStats(): SavedStats {
       totalSnakes: Number(parsed.totalSnakes) || 0,
       muted: Boolean(parsed.muted),
       musicEnabled: parsed.musicEnabled === undefined ? true : Boolean(parsed.musicEnabled),
+      volume: rawVolume,
     };
   } catch {
     return DEFAULT_STATS;
@@ -87,6 +93,7 @@ export default function App() {
 
   const [stats, setStats] = useState<SavedStats>(() => {
     const loaded = loadStats();
+    sound.setVolume(loaded.volume);
     sound.setMuted(loaded.muted);
     sound.setMusicEnabled(loaded.musicEnabled);
     return loaded;
@@ -155,7 +162,10 @@ export default function App() {
 
   const toggleMute = useCallback(() => {
     setStats((prev) => {
-      const next = { ...prev, muted: !prev.muted };
+      const nextMuted = !(prev.muted || prev.volume === 0);
+      const nextVolume = !nextMuted && prev.volume === 0 ? DEFAULT_VOLUME : prev.volume;
+      const next = { ...prev, muted: nextMuted, volume: nextVolume };
+      sound.setVolume(next.volume);
       sound.setMuted(next.muted);
       if (!next.muted && next.musicEnabled) {
         sound.startMusic();
@@ -165,14 +175,39 @@ export default function App() {
     });
   }, []);
 
+  const handleVolumeChange = useCallback((rawVolume: number) => {
+    const clamped = Math.min(1, Math.max(0, rawVolume));
+    setStats((prev) => {
+      const next: SavedStats = {
+        ...prev,
+        volume: clamped,
+        muted: clamped === 0 ? true : false,
+      };
+      sound.setVolume(next.volume);
+      sound.setMuted(next.muted);
+      if (!next.muted && next.musicEnabled) {
+        sound.startMusic();
+      }
+      saveStats(next);
+      return next;
+    });
+  }, []);
+
+  const handleVolumePreview = useCallback(() => {
+    sound.playVolumePreview();
+  }, []);
+
   const toggleMusic = useCallback(() => {
     setStats((prev) => {
       const nextMusic = !prev.musicEnabled;
+      const nextVolume = nextMusic && prev.volume === 0 ? DEFAULT_VOLUME : prev.volume;
       const next: SavedStats = {
         ...prev,
         musicEnabled: nextMusic,
         muted: nextMusic ? false : prev.muted,
+        volume: nextVolume,
       };
+      sound.setVolume(next.volume);
       sound.setMuted(next.muted);
       sound.setMusicEnabled(next.musicEnabled);
       if (next.musicEnabled) {
@@ -602,6 +637,9 @@ export default function App() {
         onRulesChange={setRules}
         stats={stats}
         muted={stats.muted}
+        volume={stats.volume}
+        onVolumeChange={handleVolumeChange}
+        onVolumePreview={handleVolumePreview}
         onToggleMute={toggleMute}
         musicEnabled={stats.musicEnabled}
         onToggleMusic={toggleMusic}
@@ -636,23 +674,38 @@ export default function App() {
           <button
             type="button"
             onClick={toggleMusic}
-            aria-label={stats.musicEnabled && !stats.muted ? 'Matikan musik latar' : 'Nyalakan musik latar'}
-            title={stats.musicEnabled && !stats.muted ? 'Matikan musik' : 'Nyalakan musik'}
+            aria-label={stats.musicEnabled && !stats.muted && stats.volume > 0 ? 'Matikan musik latar' : 'Nyalakan musik latar'}
+            title={stats.musicEnabled && !stats.muted && stats.volume > 0 ? 'Matikan musik' : 'Nyalakan musik'}
             className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white ${
-              stats.musicEnabled && !stats.muted
+              stats.musicEnabled && !stats.muted && stats.volume > 0
                 ? 'text-[#ffe666] drop-shadow-[0_1px_1px_rgba(0,0,0,0.25)]'
                 : 'text-white/60'
             }`}
           >
             <Music className="h-[18px] w-[18px]" />
           </button>
+          <div className="hidden items-center rounded-lg bg-white/15 px-1.5 py-0.5 sm:flex">
+            <VolumeSlider
+              volume={stats.volume}
+              muted={stats.muted}
+              onVolumeChange={handleVolumeChange}
+              onPreview={handleVolumePreview}
+              onToggleMute={toggleMute}
+              variant="sky"
+              className="w-32"
+            />
+          </div>
           <button
             type="button"
             onClick={toggleMute}
-            aria-label={stats.muted ? 'Nyalakan semua suara' : 'Matikan semua suara'}
-            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white"
+            aria-label={stats.muted || stats.volume === 0 ? 'Nyalakan semua suara' : 'Matikan semua suara'}
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white sm:hidden"
           >
-            {stats.muted ? <VolumeX className="h-[18px] w-[18px]" /> : <Volume2 className="h-[18px] w-[18px]" />}
+            {stats.muted || stats.volume === 0 ? (
+              <VolumeX className="h-[18px] w-[18px]" />
+            ) : (
+              <Volume2 className="h-[18px] w-[18px]" />
+            )}
           </button>
           <button
             type="button"
@@ -820,6 +873,13 @@ export default function App() {
       {gameState === 'PAUSED' && (
         <PauseModal
           rules={rules}
+          volume={stats.volume}
+          muted={stats.muted}
+          musicEnabled={stats.musicEnabled}
+          onVolumeChange={handleVolumeChange}
+          onVolumePreview={handleVolumePreview}
+          onToggleMute={toggleMute}
+          onToggleMusic={toggleMusic}
           onResume={() => setGameState('PLAYING')}
           onRestart={startNewGame}
           onMenu={returnToMenu}

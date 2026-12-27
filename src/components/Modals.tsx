@@ -1,15 +1,35 @@
-import { RotateCcw, Trophy, X } from 'lucide-react';
+import { Music, RotateCcw, Trophy, X } from 'lucide-react';
 import type { GameRules, Player, SavedStats } from '../game/types';
 import { PlayerAvatar } from './TokenMark';
+import { VolumeSlider } from './VolumeControl';
 
 interface PauseModalProps {
   rules: GameRules;
+  volume: number;
+  muted: boolean;
+  musicEnabled: boolean;
+  onVolumeChange: (volume: number) => void;
+  onVolumePreview: () => void;
+  onToggleMute: () => void;
+  onToggleMusic: () => void;
   onResume: () => void;
   onRestart: () => void;
   onMenu: () => void;
 }
 
-export function PauseModal({ rules, onResume, onRestart, onMenu }: PauseModalProps) {
+export function PauseModal({
+  rules,
+  volume,
+  muted,
+  musicEnabled,
+  onVolumeChange,
+  onVolumePreview,
+  onToggleMute,
+  onToggleMusic,
+  onResume,
+  onRestart,
+  onMenu,
+}: PauseModalProps) {
   return (
     <div
       role="dialog"
@@ -47,6 +67,33 @@ export function PauseModal({ rules, onResume, onRestart, onMenu }: PauseModalPro
             Aturan aktif: {rules.bonusOnSix ? 'Bonus dadu 6 aktif' : 'Tanpa bonus dadu 6'} ·{' '}
             {rules.exactFinish ? 'Wajib angka tepat (pantul di 100)' : 'Boleh melewati 100 untuk menang'}
           </p>
+        </div>
+
+        {/* Sound Settings */}
+        <div className="mt-4 space-y-2 rounded-xl border border-[#e3c882] bg-[#fff3cf]/70 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-[#634822]">Pengaturan Suara</span>
+            <button
+              type="button"
+              onClick={onToggleMusic}
+              className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-[#2896cc] ${
+                musicEnabled && !muted && volume > 0
+                  ? 'border-[#b97714] bg-[#ffdd64] text-[#3a2508]'
+                  : 'border-[#d4b672] bg-white text-[#6f5937]'
+              }`}
+            >
+              <Music className="h-3.5 w-3.5" />
+              <span>{musicEnabled && !muted && volume > 0 ? 'Musik Aktif' : 'Musik Mati'}</span>
+            </button>
+          </div>
+          <VolumeSlider
+            volume={volume}
+            muted={muted}
+            onVolumeChange={onVolumeChange}
+            onPreview={onVolumePreview}
+            onToggleMute={onToggleMute}
+            variant="cream"
+          />
         </div>
 
         <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
