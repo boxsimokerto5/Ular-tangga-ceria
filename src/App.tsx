@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Home, Music, Pause, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { BoardView } from './components/BoardView';
+import { BRAND_LOGO_URL, BrandSplash } from './components/BrandSplash';
 import { CheerfulBackdrop } from './components/CheerfulBackdrop';
 import { DiceWidget } from './components/DiceWidget';
+import { FloatingChat } from './components/FloatingChat';
 import { PauseModal, VictoryModal } from './components/Modals';
 import { OnlineLobbyModal } from './components/OnlineLobbyModal';
 import { TitleScreen } from './components/TitleScreen';
@@ -29,6 +31,7 @@ import {
 } from './game/onlineService';
 import type {
   BoardPresetId,
+  ChatMessage,
   GameLogEntry,
   GameMode,
   GameRules,
@@ -140,11 +143,22 @@ export default function App() {
   const [onlineBusy, setOnlineBusy] = useState(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [codeCopied, setCodeCopied] = useState(false);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [showSplash, setShowSplash] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return !params.get('room');
+    } catch {
+      return true;
+    }
+  });
 
   const runIdRef = useRef(0);
   const logIdRef = useRef(1);
   const floatIdRef = useRef(1);
   const lastProcessedSeqRef = useRef(0);
+  const seenChatIdsRef = useRef<Set<string>>(new Set());
+  const sendChatRef = useRef<((msg: ChatMessage) => Promise<void>) | null>(null);
   const onlineRoomRef = useRef<OnlineRoom | null>(null);
   onlineRoomRef.current = onlineRoom;
   const gameStateRef = useRef(gameState);
@@ -321,6 +335,9 @@ export default function App() {
     setOnlineBusy(false);
     setOnlineError(null);
     setLobbyOpen(false);
+    setChatMessages([]);
+    seenChatIdsRef.current.clear();
+    sendChatRef.current = null;
     lastProcessedSeqRef.current = 0;
     setRoomUrlParam(null);
     setGameState('TITLE_MENU');
@@ -832,18 +849,61 @@ export default function App() {
     [playRemoteMove, setRoomUrlParam]
   );
 
-  // Subscribe to Supabase Realtime + Presence whenever inside a room
+  // Subscribe to Supabase Realtime + Presence + Broadcast Chat whenever inside a room
   const onlineRoomCode = onlineRoom?.code ?? null;
   useEffect(() => {
     if (!onlineRoomCode) return;
-    const unsubscribe = subscribeToRoom(
+    const sub = subscribeToRoom(
       onlineRoomCode,
       mySeatIndex,
       (updated) => applyOnlineRoomSnapshot(updated, false),
-      (ids) => setOnlineClientIds(ids)
+      (ids) => setOnlineClientIds(ids),
+      (incomingMsg) => {
+        if (seenChatIdsRef.current.has(incomingMsg.id)) return;
+        seenChatIdsRef.current.add(incomingMsg.id);
+        setChatMessages((prev) => [...prev, incomingMsg].slice(-50));
+        if (incomingMsg.senderClientId !== getOrCreateClientId()) {
+          sound.playChatPop();
+        }
+      }
     );
-    return unsubscribe;
+    sendChatRef.current = sub.sendChat;
+    return () => {
+      sendChatRef.current = null;
+      sub.unsubscribe();
+    };
   }, [onlineRoomCode, mySeatIndex, applyOnlineRoomSnapshot]);
+
+  const handleSendChat = useCallback((text: string, viaVoice: boolean) => {
+    const room = onlineRoomRef.current;
+    if (!room) return;
+    const seat = getMySeatIndex(room) ?? 0;
+    const me = room.players[seat];
+    const clientId = getOrCreateClientId();
+    const id =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
+    const msg: ChatMessage = {
+      id,
+      senderClientId: clientId,
+      senderName: me?.name ?? `Pemain ${seat + 1}`,
+      senderColor: me?.color ?? '#32a4de',
+      senderSeat: seat,
+      text: text.trim().slice(0, 180),
+      createdAt: Date.now(),
+      viaVoice,
+    };
+
+    seenChatIdsRef.current.add(msg.id);
+    setChatMessages((prev) => [...prev, msg].slice(-50));
+    if (sendChatRef.current) {
+      void sendChatRef.current(msg).catch(() => {
+        // Ignore transient broadcast failures gracefully
+      });
+    }
+  }, []);
 
   // Auto-detect ?room=CODE in URL on first load (invite link or reconnect on refresh)
   useEffect(() => {
@@ -1060,6 +1120,7 @@ export default function App() {
             onClose={() => setLobbyOpen(false)}
           />
         )}
+        {showSplash && <BrandSplash onDone={() => setShowSplash(false)} />}
       </>
     );
   }
@@ -1087,6 +1148,13 @@ export default function App() {
       {/* Cheerful Sky-Blue Game Header */}
       <header className="relative z-20 flex h-12 shrink-0 items-center justify-between border-b-2 border-[#1f7db0] bg-gradient-to-b from-[#39b1e6] to-[#2896cc] px-4 text-white shadow-[0_3px_10px_rgba(25,75,110,0.2)] sm:px-5">
         <div className="flex items-center gap-2.5">
+          <div className="hidden h-7 shrink-0 items-center rounded-lg border border-[#1f2124]/25 bg-white px-1.5 shadow-sm sm:flex">
+            <img
+              src={BRAND_LOGO_URL}
+              alt="Geccko Game"
+              className="h-5 w-auto object-contain"
+            />
+          </div>
           <span className="font-serif text-lg font-bold tracking-tight text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.18)] whitespace-nowrap">
             Ular Tangga
           </span>
@@ -1378,6 +1446,15 @@ export default function App() {
           onPlayAgain={isOnline ? handleRematchOnline : startNewGame}
           onMenu={returnToMenu}
           isOnline={isOnline}
+        />
+      )}
+
+      {/* Floating Voice-to-Text Chat for Online Rooms */}
+      {isOnline && (
+        <FloatingChat
+          messages={chatMessages}
+          myClientId={myClientId}
+          onSendMessage={handleSendChat}
         />
       )}
     </div>

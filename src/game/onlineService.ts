@@ -1,6 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getOrCreateClientId, supabase } from '../lib/supabase';
-import type { BoardPresetId, GameRules, OnlineRoom } from './types';
+import type { BoardPresetId, ChatMessage, GameRules, OnlineRoom } from './types';
 
 function requireSupabase() {
   if (!supabase) {
@@ -158,14 +158,25 @@ export function getMySeatIndex(room: OnlineRoom): number | null {
   return null;
 }
 
+export interface RoomSubscriptionHandle {
+  unsubscribe: () => void;
+  sendChat: (message: ChatMessage) => Promise<void>;
+}
+
 export function subscribeToRoom(
   roomCode: string,
   mySeat: number | null,
   onRoomUpdate: (room: OnlineRoom) => void,
-  onPresenceChange: (onlineClientIds: string[]) => void
-): () => void {
+  onPresenceChange: (onlineClientIds: string[]) => void,
+  onChatMessage?: (message: ChatMessage) => void
+): RoomSubscriptionHandle {
   const client = supabase;
-  if (!client) return () => {};
+  if (!client) {
+    return {
+      unsubscribe: () => {},
+      sendChat: async () => {},
+    };
+  }
 
   const cleanCode = normalizeRoomCode(roomCode);
   const myClientId = getOrCreateClientId();
@@ -173,6 +184,7 @@ export function subscribeToRoom(
   const channel: RealtimeChannel = client.channel(`room:${cleanCode}`, {
     config: {
       presence: { key: myClientId },
+      broadcast: { self: false, ack: false },
     },
   });
 
@@ -195,6 +207,17 @@ export function subscribeToRoom(
       const state = channel.presenceState();
       onPresenceChange(Object.keys(state));
     })
+    .on('broadcast', { event: 'chat:message' }, (payload) => {
+      const msg = payload?.payload as Partial<ChatMessage> | undefined;
+      if (
+        msg &&
+        typeof msg.id === 'string' &&
+        typeof msg.text === 'string' &&
+        msg.text.trim().length > 0
+      ) {
+        onChatMessage?.(msg as ChatMessage);
+      }
+    })
     .subscribe(async (status) => {
       if (status === 'SUBSCRIBED') {
         await channel.track({ clientId: myClientId, seat: mySeat });
@@ -208,7 +231,16 @@ export function subscribeToRoom(
       }
     });
 
-  return () => {
-    client.removeChannel(channel).catch(() => {});
+  return {
+    unsubscribe: () => {
+      client.removeChannel(channel).catch(() => {});
+    },
+    sendChat: async (message: ChatMessage) => {
+      await channel.send({
+        type: 'broadcast',
+        event: 'chat:message',
+        payload: message,
+      });
+    },
   };
 }

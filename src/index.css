@@ -436,7 +436,41 @@
   .anim-bunting-l,
   .anim-bunting-r,
   .anim-sparkle,
-  .anim-cloud {
+  .anim-cloud,
+  .animate-brand-pop,
+  .animate-brand-bar {
     animation: none !important;
   }
+}
+
+@keyframes brand-splash-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.9);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes brand-bar-fill {
+  0% {
+    width: 6%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.animate-brand-pop {
+  animation: brand-splash-pop 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-brand-bar {
+  animation: brand-bar-fill 1.2s ease-out forwards;
 }

@@ -1,6 +1,7 @@
 import { Globe, Music, Volume2, VolumeX } from 'lucide-react';
 import { BOARD_PRESETS, DEFAULT_MODE_LABELS } from '../game/boardConfig';
 import type { BoardPresetId, GameMode, GameRules, SavedStats } from '../game/types';
+import { BRAND_LOGO_URL } from './BrandSplash';
 import { CheerfulBackdrop } from './CheerfulBackdrop';
 import { TitlePreviewBoard } from './TitlePreviewBoard';
 import { VolumeSlider } from './VolumeControl';
@@ -72,6 +73,15 @@ export function TitleScreen({
         {BG_TILE_COLORS.map((color) => (
           <span key={color} style={{ backgroundColor: color }} className="h-full flex-1" />
         ))}
+      </div>
+
+      {/* Top-left Geccko Game Publisher Badge */}
+      <div className="fixed top-5 left-4 z-30 flex h-11 items-center gap-2 rounded-xl border-2 border-[#1f2124] bg-white px-2.5 shadow-[0_3px_0_#1f2124]">
+        <img
+          src={BRAND_LOGO_URL}
+          alt="Geccko Game"
+          className="h-8 w-auto object-contain"
+        />
       </div>
 
       {/* Music & Sound toggles */}

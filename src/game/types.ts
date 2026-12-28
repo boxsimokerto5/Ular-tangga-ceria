@@ -114,3 +114,14 @@ export interface OnlineRoom {
   created_at: string;
   updated_at: string;
 }
+
+export interface ChatMessage {
+  id: string;
+  senderClientId: string;
+  senderName: string;
+  senderColor: string;
+  senderSeat: number;
+  text: string;
+  createdAt: number;
+  viaVoice?: boolean;
+}

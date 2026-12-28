@@ -506,6 +506,11 @@ class SoundEngine {
       this.tone(n * 1.5, 0.4, 'sine', 0.2, i * 0.1 + 0.04);
     });
   }
+
+  playChatPop() {
+    this.tone(660, 0.075, 'sine', 0.28, 0, 920);
+    this.tone(990, 0.085, 'triangle', 0.16, 0.045, 1180);
+  }
 }
 
 export const sound = new SoundEngine();

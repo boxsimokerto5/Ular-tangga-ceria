@@ -16,6 +16,7 @@ import {
   isSupabaseConfigured,
   savePlayerName,
 } from '../lib/supabase';
+import { BRAND_LOGO_URL } from './BrandSplash';
 import { PlayerAvatar } from './TokenMark';
 
 interface OnlineLobbyModalProps {
@@ -449,6 +450,15 @@ export function OnlineLobbyModal({
             </form>
           </div>
         )}
+
+        <div className="mt-4 flex items-center justify-center gap-1.5 border-t border-[#ebd394] pt-2.5">
+          <span className="text-[10px] font-semibold text-[#755b33]">Persembahan</span>
+          <img
+            src={BRAND_LOGO_URL}
+            alt="Geccko Game"
+            className="h-6 w-auto object-contain mix-blend-multiply"
+          />
+        </div>
       </div>
     </div>
   );
